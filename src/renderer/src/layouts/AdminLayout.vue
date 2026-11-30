@@ -261,8 +261,8 @@ const handleSearch = (): void => {
       <div class="brand">
         <img class="brand-logo" src="../assets/dh.png" alt="logo" />
         <div class="brand-text">
-          <strong>DH.ImageProcessor</strong>
-          <span>德鸿图像处理系统</span>
+          <strong>德鸿图像处理系统</strong>
+          <span>DH.ImageProcessor</span>
         </div>
       </div>
 
