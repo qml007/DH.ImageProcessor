@@ -42,4 +42,4 @@ export async function recognizeImageWithCache(
   return result
 }
 
-export { recognizeDataUrl, shutdownOcrWorker } from './service'
+export { recognizeDataUrl, prewarmOcrWorker, shutdownOcrWorker } from './service'

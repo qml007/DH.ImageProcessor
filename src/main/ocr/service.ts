@@ -144,3 +144,16 @@ export const shutdownOcrWorker = (): void => {
   worker = null
   failAll(new Error('OCR 服务已关闭'))
 }
+
+/**
+ * App 启动后预热 OCR worker：提前创建 worker thread 并加载 ONNX 模型。
+ * 避免首次识别请求（如导入后批量自动校正）撞上 Electron 冷启动的 native
+ * addon 加载时机，降低内存分配触发崩溃的概率。
+ */
+export const prewarmOcrWorker = (): void => {
+  try {
+    ensureWorker()
+  } catch (error) {
+    console.warn('[OCR] 预热 worker 失败（首次识别时会重试）', error)
+  }
+}

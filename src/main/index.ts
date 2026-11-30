@@ -11,7 +11,7 @@ import { buildPdfFromDataUrls } from './pdf'
 import { writeArchivesExcel } from './excel'
 import { listSystemFonts } from './fonts'
 import { composePageNumber, type ComposePageNumberPayload } from './pageNumber'
-import { recognizeDataUrl, recognizeImageWithCache, shutdownOcrWorker } from './ocr'
+import { recognizeDataUrl, recognizeImageWithCache, prewarmOcrWorker, shutdownOcrWorker } from './ocr'
 import { testAiConnection } from './ai/testConnection'
 import { streamChatCompletion, type AiChatMessageInput } from './ai/chat'
 import {
@@ -648,6 +648,10 @@ app.whenReady().then(() => {
   }
 
   ipcMain.handle('db:info', () => dbState)
+
+  // 预热 OCR worker：提前创建 worker thread 并加载 ONNX 模型，避免首次识别
+  // 撞上 Electron 冷启动时 native addon 内存分配崩溃
+  prewarmOcrWorker()
 
   const dbError = (error: unknown): { ok: false; message: string } => {
     console.error('Database operation failed:', error)

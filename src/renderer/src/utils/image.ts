@@ -50,7 +50,7 @@ const ORIENTATION_STEP = 5
 /** 文字行方向偏离水平/垂直轴超过该角度时不做整转 */
 const ORIENTATION_TOLERANCE = 15
 /** 方向判定时 OCR 使用的预览图最大边长 */
-const ORIENTATION_MAX_SIDE = 1200
+const ORIENTATION_MAX_SIDE = 600
 
 const loadImage = (src: string): Promise<HTMLImageElement> =>
   new Promise((resolve, reject) => {
@@ -150,7 +150,8 @@ export async function cropRegionDataUrl(
 export async function rotateImage(
   dataUrl: string,
   angle: RotationAngle,
-  bgColor = '#ffffff'
+  bgColor = '#ffffff',
+  format: 'png' | 'jpeg' = 'png'
 ): Promise<string> {
   const img = await loadImage(dataUrl)
 
@@ -169,6 +170,9 @@ export async function rotateImage(
   context.rotate((angle * Math.PI) / 180)
   context.drawImage(img, -width / 2, -height / 2)
 
+  if (format === 'jpeg') {
+    return canvas.toDataURL('image/jpeg', 0.85)
+  }
   return canvas.toDataURL('image/png')
 }
 
@@ -532,14 +536,13 @@ const chooseQuarterTurn = async (
 
   try {
     const preview = createScaledDataUrl(image)
-    const [clockwise, counterClockwise] = await Promise.all([
-      rotateImage(preview, 90),
-      rotateImage(preview, -90)
-    ])
-    const [clockwiseScore, counterClockwiseScore] = await Promise.all([
-      scoreUpright(clockwise),
-      scoreUpright(counterClockwise)
-    ])
+    // 串行生成两个方向的候选图（JPEG 比 PNG 小得多，降低 OCR 主进程内存压力）
+    const clockwise = await rotateImage(preview, 90, '#ffffff', 'jpeg')
+    const counterClockwise = await rotateImage(preview, -90, '#ffffff', 'jpeg')
+
+    // 串行打分，避免两个 IPC payload 同时 pending 于主进程
+    const clockwiseScore = await scoreUpright(clockwise)
+    const counterClockwiseScore = await scoreUpright(counterClockwise)
 
     return counterClockwiseScore > clockwiseScore ? -90 : 90
   } catch (error) {
