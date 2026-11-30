@@ -121,6 +121,7 @@ const dragOverArchiveId = ref<string | null>(null)
 
 const currentImageId = ref<string | null>(null)
 const markAnchorId = ref<string | null>(null)
+const shiftAnchorId = ref<string | null>(null)
 
 const exporting = ref(false)
 const excelExporting = ref(false)
@@ -771,6 +772,7 @@ const toggleSelect = (id: string): void => {
 
 const clearSelection = (): void => {
   selectedIds.value = []
+  shiftAnchorId.value = null
 }
 
 const resetMark = (): void => {
@@ -788,7 +790,7 @@ const rangeIds = (anchorId: string, targetId: string): string[] => {
   return ids.slice(start, end + 1)
 }
 
-const handleImageClick = (item: EditableImage): void => {
+const handleImageClick = (event: MouseEvent, item: EditableImage): void => {
   currentImageId.value = item.id
 
   if (markAnchorId.value) {
@@ -796,6 +798,12 @@ const handleImageClick = (item: EditableImage): void => {
     return
   }
 
+  if (event.shiftKey && shiftAnchorId.value) {
+    selectedIds.value = rangeIds(shiftAnchorId.value, item.id)
+    return
+  }
+
+  shiftAnchorId.value = item.id
   toggleSelect(item.id)
 }
 
@@ -1333,7 +1341,7 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
             class="thumb-card"
             :class="{ selected: isSelected(item.id) }"
             draggable="true"
-            @click="handleImageClick(item)"
+            @click="handleImageClick($event, item)"
             @dblclick="editImage(item)"
             @dragstart="onImageDragStart($event, item)"
             @dragend="onImageDragEnd"
@@ -1375,7 +1383,7 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
                 class="image-row"
                 :class="{ selected: isSelected(item.id) }"
                 draggable="true"
-                @click="handleImageClick(item)"
+                @click="handleImageClick($event, item)"
                 @dblclick="editImage(item)"
                 @dragstart="onImageDragStart($event, item)"
                 @dragend="onImageDragEnd"
