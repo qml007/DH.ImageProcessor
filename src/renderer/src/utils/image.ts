@@ -16,6 +16,27 @@ export interface DeskewOptions {
   bgColor?: string
 }
 
+/**
+ * 基于 OCR 的正立方向打分器工厂，用于 deskewImage 的 scoreUpright 参数。
+ * 通过主进程 OCR 服务返回的 lines 置信度 × 文本长度 作为综合得分。
+ */
+export const createOcrOrientationScorer = (): ((dataUrl: string) => Promise<number>) => {
+  return async (candidate: string): Promise<number> => {
+    try {
+      const result = await window.api.recognizeRegion({ dataUrl: candidate })
+      if (!result.ok || !Array.isArray((result as { lines?: unknown }).lines)) return 0
+      const lines = (result as { lines: Array<{ score: number; text: string }> }).lines
+      return lines.reduce(
+        (sum, line) => sum + line.score * Math.max(line.text.replace(/\s+/g, '').length, 1),
+        0
+      )
+    } catch (error) {
+      console.warn('[orientation-scorer] OCR 方向打分失败', error)
+      return 0
+    }
+  }
+}
+
 const ANALYSIS_MAX_SIDE = 640
 const MAX_SKEW = 15
 const COARSE_STEP = 1

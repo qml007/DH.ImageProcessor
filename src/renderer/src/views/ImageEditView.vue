@@ -27,6 +27,7 @@ import {
   deskewImage,
   deskewImageByLineAngle,
   createPixelSampler,
+  createOcrOrientationScorer,
   samplePixel,
   removeSimilarColor,
   maskRegion,
@@ -1802,20 +1803,7 @@ const applyBorderClean = async (): Promise<void> => {
 }
 
 // 对候选方向图做 OCR 打分，用于判断 ±90° 中哪个方向才是正立
-const scoreOrientation = async (candidate: string): Promise<number> => {
-  try {
-    const result = await window.api.recognizeRegion({ dataUrl: candidate })
-    if (!result.ok || !result.lines?.length) return 0
-
-    return result.lines.reduce(
-      (sum, line) => sum + line.score * Math.max(line.text.replace(/\s+/g, '').length, 1),
-      0
-    )
-  } catch (error) {
-    console.error('Failed to score orientation:', error)
-    return 0
-  }
-}
+const scoreOrientation = createOcrOrientationScorer()
 
 const autoDeskew = async (): Promise<void> => {
   const target = image.value

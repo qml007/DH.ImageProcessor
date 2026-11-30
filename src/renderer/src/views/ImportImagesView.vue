@@ -25,7 +25,12 @@ import type {
   PdfSourceFile
 } from '../../../preload/index.d'
 import { formatSize } from '../utils/format'
-import { isPdfReadyDataUrl, toPdfJpegDataUrl } from '../utils/image'
+import {
+  createOcrOrientationScorer,
+  deskewImage,
+  isPdfReadyDataUrl,
+  toPdfJpegDataUrl
+} from '../utils/image'
 import { rasterizePdf } from '../utils/pdf'
 import { markTabReplace } from '../utils/tabs'
 
@@ -218,6 +223,9 @@ const applyImported = async (result: OpenImagesResult): Promise<void> => {
     return
   }
 
+  // 记录导入前的图像 ID，用于结尾识别新导入图像并启动后台自动校正
+  const beforeIds = new Set(imageStore.images.map((item) => item.id))
+
   let added = 0
   let skipped = 0
   let pdfArchives = 0
@@ -254,6 +262,120 @@ const applyImported = async (result: OpenImagesResult): Promise<void> => {
   if (pdfFailed) parts.push(`${pdfFailed} 个 PDF 解析失败`)
 
   flashMessage(parts.length ? parts.join('，') : '未读取到可用的图像')
+
+  // 所有新导入图像在后台串行执行自动校正倾斜角，不阻塞界面
+  const newIds = imageStore.images
+    .filter((item) => !beforeIds.has(item.id))
+    .map((item) => item.id)
+  if (newIds.length) {
+    void runImportAutoDeskew(newIds)
+  }
+}
+
+/**
+ * 后台对新导入的图像串行执行自动校正倾斜角，不阻塞界面。
+ * 校正结果与编辑页面手动执行一致：生成 history 记录、更新 arcImage 当前版本，
+ * 支持在图像编辑页面里通过撤销/重做回溯。
+ */
+const runImportAutoDeskew = async (newImageIds: string[]): Promise<void> => {
+  if (!newImageIds.length) return
+
+  let bgColor = '#FFFFFF'
+  try {
+    const batInfo = await window.api.getBatInfo({ batId: imageStore.batId })
+    if (batInfo.ok && batInfo.item && typeof batInfo.item.bgColor === 'string') {
+      bgColor = batInfo.item.bgColor
+    }
+  } catch (error) {
+    console.warn('[auto-deskew] 获取批次底色失败，使用默认白色', error)
+  }
+
+  let successCount = 0
+  let skipCount = 0
+  let failCount = 0
+
+  // 用 OCR 打分判断 ±90° 两个方向哪个才是正立文字行，与图像编辑页逻辑保持一致
+  const scoreOrientation = createOcrOrientationScorer()
+
+  for (const imageId of newImageIds) {
+    try {
+      const target = imageStore.find(imageId)
+      if (!target || !target.dataUrl) continue
+
+      const result = await deskewImage(target.dataUrl, { bgColor, scoreUpright: scoreOrientation })
+
+      if (!result.changed) {
+        skipCount += 1
+        continue
+      }
+
+      // 累计旋转角度
+      const rotation = Number(
+        ((target.rotation + result.quarterTurn + result.angle + 360) % 360).toFixed(1)
+      )
+
+      // 保存新 temp 文件、创建 history 记录、更新 arcImage 当前版本
+      const arcId = target.arcId || imageStore.activeArchiveId
+      const seqNo = target.historyIndex + 1
+
+      const saved = await window.api.saveTempImage({
+        arcId,
+        imageId: target.id,
+        seqNo,
+        dataUrl: result.dataUrl
+      })
+      if (!saved.ok || !saved.relPath) {
+        failCount += 1
+        continue
+      }
+
+      const created = await window.api.createArcImageHistory({
+        imageId: target.id,
+        seqNo,
+        tempRelPath: saved.relPath,
+        rotation,
+        actionLabel: '自动校正倾斜角'
+      })
+      if (!created.ok || !created.item) {
+        failCount += 1
+        continue
+      }
+
+      await window.api.updateArcImage({
+        imageId: target.id,
+        currentHistoryId: created.item.historyId,
+        rotation
+      })
+
+      // 更新 store，让图像编辑页面的撤销/重做能识别到这个历史版本
+      const parts: string[] = []
+      if (result.quarterTurn) {
+        parts.push(
+          `自动${result.quarterTurn > 0 ? '顺' : '逆'}时针转正 ${Math.abs(result.quarterTurn)}°`
+        )
+      }
+      if (Math.abs(result.angle) >= 0.5) {
+        parts.push(`校正倾斜 ${Math.abs(result.angle).toFixed(2)}°`)
+      }
+
+      imageStore.commitHistory(target.id, {
+        historyId: created.item.historyId,
+        tempPath: saved.relPath,
+        rotation,
+        label: parts.join('，') || '自动校正倾斜角'
+      })
+      imageStore.update(target.id, { dataUrl: result.dataUrl })
+
+      successCount += 1
+    } catch (error) {
+      console.error('[auto-deskew] 单张图像校正失败', imageId, error)
+      failCount += 1
+    }
+  }
+
+  console.info(
+    `[auto-deskew] 导入后自动校正完成：成功 ${successCount}，无需校正 ${skipCount}，失败 ${failCount}`
+  )
 }
 
 const importImages = async (): Promise<void> => {
