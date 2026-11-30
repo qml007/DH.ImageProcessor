@@ -284,6 +284,87 @@ export interface OcrRecognizeRegionResult {
   message?: string
 }
 
+// ---------- Dashboard 工作台 ----------
+
+export interface DashboardOverviewData {
+  batTotal: number
+  batInProgress: number
+  batCompleted: number
+  arcTotal: number
+  imageTotal: number
+  imageSizeBytes: number
+  imageOcrTotal: number
+}
+
+export interface DashboardOverviewResult {
+  ok: boolean
+  data?: DashboardOverviewData
+  message?: string
+}
+
+export interface DashboardBatchStatusItem {
+  status: string
+  count: number
+}
+
+export interface DashboardBatchStatusResult {
+  ok: boolean
+  data?: DashboardBatchStatusItem[]
+  message?: string
+}
+
+export interface DashboardBatchImageStat {
+  batId: string
+  batCode: string
+  arcCount: number
+  imageCount: number
+}
+
+export interface DashboardBatchImageStatsResult {
+  ok: boolean
+  data?: DashboardBatchImageStat[]
+  message?: string
+}
+
+export interface DashboardDailyImport {
+  date: string
+  count: number
+}
+
+export interface DashboardRecentImportsResult {
+  ok: boolean
+  data?: DashboardDailyImport[]
+  message?: string
+}
+
+export type DashboardRecentActivity =
+  | {
+      type: 'batch_create'
+      batId: string
+      batCode: string
+      time: string
+    }
+  | {
+      type: 'batch_complete'
+      batId: string
+      batCode: string
+      time: string
+    }
+  | {
+      type: 'image_import'
+      imageId: string
+      fileName: string
+      batCode: string
+      arcName: string
+      time: string
+    }
+
+export interface DashboardRecentActivitiesResult {
+  ok: boolean
+  data?: DashboardRecentActivity[]
+  message?: string
+}
+
 export interface SystemConfigRow {
   configKey: string
   configValue: string
@@ -1020,6 +1101,15 @@ export interface RendererApi {
   upsertArcFieldValue: (payload: ArcFieldValueUpsertPayload) => Promise<ArcFieldValueUpsertResult>
   syncArcFieldValue: (payload: ArcFieldValueSyncPayload) => Promise<ArcFieldValueSyncResult>
   recognizeRegion: (payload: OcrRecognizeRegionPayload) => Promise<OcrRecognizeRegionResult>
+
+  // ---------- Dashboard 工作台统计 ----------
+
+  dashboardGetOverview: () => Promise<DashboardOverviewResult>
+  dashboardGetBatchStatus: () => Promise<DashboardBatchStatusResult>
+  dashboardGetBatchImageStats: () => Promise<DashboardBatchImageStatsResult>
+  dashboardGetRecentImports: () => Promise<DashboardRecentImportsResult>
+  dashboardGetRecentActivities: () => Promise<DashboardRecentActivitiesResult>
+
   onPdfExportProgress: (callback: (progress: PdfExportProgress) => void) => () => void
 }
 

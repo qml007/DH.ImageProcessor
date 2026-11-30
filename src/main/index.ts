@@ -37,8 +37,13 @@ import {
   deleteConfig,
   getAiSettingInfo,
   getArcType,
+  getBatchStatusDistribution,
   getBatInfo,
   getConfig,
+  getDashboardOverview,
+  getRecentActivities,
+  getRecentDailyImport,
+  getTopBatchImageStats,
   initializeDatabase,
   listAiSettingInfo,
   listArcFieldValue,
@@ -1056,6 +1061,47 @@ app.whenReady().then(() => {
   ipcMain.handle('arcFieldInfo:delete', (_event, payload: { fieldId: string }) => {
     try {
       return { ok: true, removed: deleteArcFieldInfo(payload.fieldId) }
+    } catch (error) {
+      return dbError(error)
+    }
+  })
+
+  // ---------- Dashboard 工作台统计 ----------
+  ipcMain.handle('dashboard:overview', () => {
+    try {
+      return { ok: true, data: getDashboardOverview() }
+    } catch (error) {
+      return dbError(error)
+    }
+  })
+
+  ipcMain.handle('dashboard:batch-status', () => {
+    try {
+      return { ok: true, data: getBatchStatusDistribution() }
+    } catch (error) {
+      return dbError(error)
+    }
+  })
+
+  ipcMain.handle('dashboard:batch-image-stats', () => {
+    try {
+      return { ok: true, data: getTopBatchImageStats() }
+    } catch (error) {
+      return dbError(error)
+    }
+  })
+
+  ipcMain.handle('dashboard:recent-imports', () => {
+    try {
+      return { ok: true, data: getRecentDailyImport() }
+    } catch (error) {
+      return dbError(error)
+    }
+  })
+
+  ipcMain.handle('dashboard:recent-activities', () => {
+    try {
+      return { ok: true, data: getRecentActivities() }
     } catch (error) {
       return dbError(error)
     }

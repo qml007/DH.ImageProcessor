@@ -1,116 +1,263 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import * as echarts from 'echarts'
+import type {
+  DashboardOverviewData,
+  DashboardRecentActivity
+} from '../../../preload/index.d'
 
-interface StatItem {
-  label: string
-  value: string
-  delta: string
-  trend: 'up' | 'down'
-  color: string
-  soft: string
-  icon: string[]
-}
-
-const stats: StatItem[] = [
-  {
-    label: '总用户数',
-    value: '8,846',
-    delta: '+12.5%',
-    trend: 'up',
-    color: '#2563eb',
-    soft: '#eef4ff',
-    icon: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z']
-  },
-  {
-    label: '今日访问量',
-    value: '2,174',
-    delta: '+6.8%',
-    trend: 'up',
-    color: '#16a34a',
-    soft: '#e8f7ee',
-    icon: ['M4 19V9', 'M10 19V5', 'M16 19v-7', 'M22 19V8']
-  },
-  {
-    label: '待处理订单',
-    value: '128',
-    delta: '-3.2%',
-    trend: 'down',
-    color: '#d97706',
-    soft: '#fff4e5',
-    icon: ['M6 3h12l3 4v14H3V7z', 'M3 7h18', 'M9 12h6']
-  },
-  {
-    label: '系统告警',
-    value: '3',
-    delta: '+1',
-    trend: 'down',
-    color: '#dc2626',
-    soft: '#fdeceb',
-    icon: ['M12 3 22 20H2z', 'M12 9v5', 'M12 17h.01']
-  }
-]
-
-const trendData = [
-  { label: '周一', value: 820 },
-  { label: '周二', value: 1130 },
-  { label: '周三', value: 960 },
-  { label: '周四', value: 1480 },
-  { label: '周五', value: 1720 },
-  { label: '周六', value: 1240 },
-  { label: '周日', value: 1590 }
-]
-
-const maxTrend = Math.max(...trendData.map((item) => item.value))
-
-const activities = [
-  {
-    user: '张伟',
-    initials: '张',
-    action: '创建了新订单 #20260118',
-    time: '2 分钟前',
-    status: '成功',
-    tag: 'tag-success'
-  },
-  {
-    user: '李娜',
-    initials: '李',
-    action: '更新了用户权限配置',
-    time: '18 分钟前',
-    status: '已完成',
-    tag: 'tag-primary'
-  },
-  {
-    user: '王强',
-    initials: '王',
-    action: '提交了数据导出申请',
-    time: '1 小时前',
-    status: '待审核',
-    tag: 'tag-warning'
-  },
-  {
-    user: '赵敏',
-    initials: '赵',
-    action: '触发了接口调用频率告警',
-    time: '3 小时前',
-    status: '需关注',
-    tag: 'tag-danger'
-  }
-]
-
-const todos = ref([
-  { id: 1, text: '审核 3 条新的数据导出申请', done: false },
-  { id: 2, text: '处理待发货订单 128 笔', done: false },
-  { id: 3, text: '检查接口告警日志', done: true },
-  { id: 4, text: '更新月度运营报表', done: false }
-])
-
+const loading = ref(true)
 const updatedAt = ref('')
 
-const refresh = (): void => {
-  updatedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+const overview = ref<DashboardOverviewData | null>(null)
+const batchStatusData = ref<Array<{ status: string; count: number }>>([])
+const batchImageStatsData = ref<
+  Array<{ batCode: string; arcCount: number; imageCount: number }>
+>([])
+const recentImportsData = ref<Array<{ date: string; count: number }>>([])
+const activities = ref<DashboardRecentActivity[]>([])
+
+// ECharts 容器 ref
+const statusChartRef = ref<HTMLDivElement | null>(null)
+const imageStatsChartRef = ref<HTMLDivElement | null>(null)
+const trendChartRef = ref<HTMLDivElement | null>(null)
+
+let statusChart: echarts.ECharts | null = null
+let imageStatsChart: echarts.ECharts | null = null
+let trendChart: echarts.ECharts | null = null
+
+const formatSize = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
 
-const completedCount = computed(() => todos.value.filter((item) => item.done).length)
+const ocrProgress = computed(() => {
+  if (!overview.value) return 0
+  if (!overview.value.imageTotal) return 0
+  return Math.round((overview.value.imageOcrTotal / overview.value.imageTotal) * 100)
+})
+
+const formatTime = (iso: string): string => {
+  try {
+    const d = new Date(iso)
+    if (isNaN(d.getTime())) return iso
+    return d.toLocaleString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+  } catch {
+    return iso
+  }
+}
+
+const activityLabel = (a: DashboardRecentActivity): string => {
+  switch (a.type) {
+    case 'batch_create':
+      return `创建批次「${a.batCode}」`
+    case 'batch_complete':
+      return `批次「${a.batCode}」标记为已完成`
+    case 'image_import':
+      return `导入「${a.batCode} / ${a.arcName} / ${a.fileName}」`
+  }
+}
+
+const activityTag = (a: DashboardRecentActivity): string => {
+  switch (a.type) {
+    case 'batch_create':
+      return 'tag-primary'
+    case 'batch_complete':
+      return 'tag-success'
+    case 'image_import':
+      return 'tag-default'
+  }
+}
+
+const activityTypeName = (a: DashboardRecentActivity): string => {
+  switch (a.type) {
+    case 'batch_create':
+      return '批次创建'
+    case 'batch_complete':
+      return '批次完成'
+    case 'image_import':
+      return '图像导入'
+  }
+}
+
+const loadData = async (): Promise<void> => {
+  loading.value = true
+  try {
+    const [o, bs, bi, ri, ra] = await Promise.all([
+      window.api.dashboardGetOverview(),
+      window.api.dashboardGetBatchStatus(),
+      window.api.dashboardGetBatchImageStats(),
+      window.api.dashboardGetRecentImports(),
+      window.api.dashboardGetRecentActivities()
+    ])
+
+    const ov = o as { ok: boolean; data?: DashboardOverviewData }
+    const bsResult = bs as { ok: boolean; data?: typeof batchStatusData.value }
+    const biResult = bi as { ok: boolean; data?: typeof batchImageStatsData.value }
+    const riResult = ri as { ok: boolean; data?: typeof recentImportsData.value }
+    const raResult = ra as { ok: boolean; data?: DashboardRecentActivity[] }
+
+    if (ov.ok && ov.data) overview.value = ov.data
+    if (bsResult.ok && bsResult.data) batchStatusData.value = bsResult.data
+    if (biResult.ok && biResult.data) batchImageStatsData.value = biResult.data
+    if (riResult.ok && riResult.data) recentImportsData.value = riResult.data
+    if (raResult.ok && raResult.data) activities.value = raResult.data
+
+    updatedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+  } catch (error) {
+    console.error('加载工作台数据失败', error)
+  } finally {
+    loading.value = false
+    await nextTick()
+    initCharts()
+  }
+}
+
+const initCharts = (): void => {
+  disposeCharts()
+
+  const fontColor = getComputedStyle(document.body).getPropertyValue('--color-text-2').trim() || '#6b7280'
+  const axisLineColor = getComputedStyle(document.body).getPropertyValue('--color-border').trim() || '#e5e7eb'
+
+  if (statusChartRef.value && batchStatusData.value.length) {
+    statusChart = echarts.init(statusChartRef.value)
+    statusChart.setOption({
+      tooltip: { trigger: 'item', formatter: '{b}：{c} ({d}%)' },
+      legend: { bottom: 0, textStyle: { color: fontColor } },
+      series: [
+        {
+          type: 'pie',
+          radius: ['46%', '72%'],
+          center: ['50%', '44%'],
+          avoidLabelOverlap: false,
+          itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
+          label: { show: true, formatter: '{b}\n{c} 个', color: fontColor },
+          data: batchStatusData.value.map((item) => ({
+            name: item.status,
+            value: item.count,
+            itemStyle: {
+              color: item.status === '已完成' ? '#16a34a' : '#2563eb'
+            }
+          }))
+        }
+      ]
+    })
+  }
+
+  if (imageStatsChartRef.value && batchImageStatsData.value.length) {
+    imageStatsChart = echarts.init(imageStatsChartRef.value)
+    imageStatsChart.setOption({
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      legend: { top: 0, textStyle: { color: fontColor } },
+      grid: { left: 50, right: 20, top: 36, bottom: 36, containLabel: true },
+      xAxis: {
+        type: 'category',
+        data: batchImageStatsData.value.map((item) => item.batCode),
+        axisLabel: { color: fontColor, rotate: batchImageStatsData.value.length > 5 ? 25 : 0 },
+        axisLine: { lineStyle: { color: axisLineColor } }
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: fontColor },
+        splitLine: { lineStyle: { color: axisLineColor } }
+      },
+      series: [
+        {
+          name: '档案数',
+          type: 'bar',
+          barMaxWidth: 22,
+          itemStyle: { color: '#94a3b8', borderRadius: [4, 4, 0, 0] },
+          data: batchImageStatsData.value.map((item) => item.arcCount)
+        },
+        {
+          name: '图像数',
+          type: 'bar',
+          barMaxWidth: 22,
+          itemStyle: { color: '#2563eb', borderRadius: [4, 4, 0, 0] },
+          data: batchImageStatsData.value.map((item) => item.imageCount)
+        }
+      ]
+    })
+  }
+
+  if (trendChartRef.value && recentImportsData.value.length) {
+    trendChart = echarts.init(trendChartRef.value)
+    const dates = recentImportsData.value.map((item) => item.date.slice(5))
+    const counts = recentImportsData.value.map((item) => item.count)
+
+    trendChart.setOption({
+      tooltip: { trigger: 'axis' },
+      grid: { left: 44, right: 20, top: 24, bottom: 32, containLabel: true },
+      xAxis: {
+        type: 'category',
+        boundaryGap: false,
+        data: dates,
+        axisLabel: { color: fontColor },
+        axisLine: { lineStyle: { color: axisLineColor } }
+      },
+      yAxis: {
+        type: 'value',
+        minInterval: 1,
+        axisLabel: { color: fontColor },
+        splitLine: { lineStyle: { color: axisLineColor } }
+      },
+      series: [
+        {
+          type: 'line',
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 6,
+          data: counts,
+          lineStyle: { width: 2.5, color: '#2563eb' },
+          itemStyle: { color: '#2563eb' },
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: 'rgba(37, 99, 235, 0.35)' },
+              { offset: 1, color: 'rgba(37, 99, 235, 0.04)' }
+            ])
+          }
+        }
+      ]
+    })
+  }
+}
+
+const disposeCharts = (): void => {
+  statusChart?.dispose()
+  statusChart = null
+  imageStatsChart?.dispose()
+  imageStatsChart = null
+  trendChart?.dispose()
+  trendChart = null
+}
+
+const handleResize = (): void => {
+  statusChart?.resize()
+  imageStatsChart?.resize()
+  trendChart?.resize()
+}
+
+const refresh = (): void => {
+  void loadData()
+}
+
+onMounted(() => {
+  void loadData()
+  window.addEventListener('resize', handleResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+  disposeCharts()
+})
 </script>
 
 <template>
@@ -118,117 +265,140 @@ const completedCount = computed(() => todos.value.filter((item) => item.done).le
     <div class="page-header">
       <div>
         <h2 class="page-title">工作台</h2>
-        <p class="page-description">欢迎回来，这里是系统今日的整体运行概况。</p>
+        <p class="page-description">系统运行概况 · 批次 {{ overview?.batTotal ?? 0 }} · 档案 {{ overview?.arcTotal ?? 0 }} · 图像 {{ overview?.imageTotal ?? 0 }}</p>
       </div>
       <div class="page-actions">
         <span v-if="updatedAt" class="updated-at">更新于 {{ updatedAt }}</span>
-        <button class="btn" type="button" @click="refresh">刷新数据</button>
-        <button class="btn btn-primary" type="button">导出报表</button>
+        <button class="btn" type="button" :disabled="loading" @click="refresh">
+          {{ loading ? '加载中…' : '刷新数据' }}
+        </button>
       </div>
     </div>
 
+    <!-- 4 个统计卡片 -->
     <div class="stat-grid">
-      <div v-for="item in stats" :key="item.label" class="card stat-card">
+      <div class="card stat-card">
         <div class="stat-head">
-          <span class="stat-label">{{ item.label }}</span>
-          <span class="stat-icon" :style="{ color: item.color, backgroundColor: item.soft }">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path v-for="d in item.icon" :key="d" :d="d" />
+          <span class="stat-label">批次总数</span>
+          <span class="stat-icon" style="color:#2563eb;background-color:#eef4ff">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M3 9h18" /><path d="M8 13h4" />
             </svg>
           </span>
         </div>
-        <strong class="stat-value">{{ item.value }}</strong>
-        <p class="stat-foot">
-          <span class="stat-delta" :class="item.trend === 'up' ? 'up' : 'down'">
-            {{ item.delta }}
+        <strong class="stat-value">{{ overview?.batTotal ?? 0 }}</strong>
+        <div class="stat-foot">
+          <span class="stat-pill stat-pill-primary">进行中 {{ overview?.batInProgress ?? 0 }}</span>
+          <span class="stat-pill stat-pill-success">已完成 {{ overview?.batCompleted ?? 0 }}</span>
+        </div>
+      </div>
+
+      <div class="card stat-card">
+        <div class="stat-head">
+          <span class="stat-label">档案总数</span>
+          <span class="stat-icon" style="color:#d97706;background-color:#fff4e5">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            </svg>
           </span>
-          <span>较上周</span>
-        </p>
+        </div>
+        <strong class="stat-value">{{ overview?.arcTotal ?? 0 }}</strong>
+        <div class="stat-foot">
+          <span class="stat-desc">档案是批次下图像分组管理的基本单元</span>
+        </div>
+      </div>
+
+      <div class="card stat-card">
+        <div class="stat-head">
+          <span class="stat-label">图像总数</span>
+          <span class="stat-icon" style="color:#7c3aed;background-color:#f3eaff">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" />
+            </svg>
+          </span>
+        </div>
+        <strong class="stat-value">{{ overview?.imageTotal ?? 0 }}</strong>
+        <div class="stat-foot">
+          <span class="stat-desc">总容量 {{ formatSize(overview?.imageSizeBytes ?? 0) }}</span>
+        </div>
+      </div>
+
+      <div class="card stat-card">
+        <div class="stat-head">
+          <span class="stat-label">OCR 覆盖进度</span>
+          <span class="stat-icon" style="color:#16a34a;background-color:#e8f7ee">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19V9" /><path d="M10 19V5" /><path d="M16 19v-7" /><path d="M22 19V8" />
+            </svg>
+          </span>
+        </div>
+        <strong class="stat-value">{{ ocrProgress }}%</strong>
+        <div class="stat-foot">
+          <div class="progress-wrap">
+            <div class="progress-bar" :style="{ width: `${ocrProgress}%` }"></div>
+          </div>
+          <span class="stat-desc">{{ overview?.imageOcrTotal ?? 0 }} / {{ overview?.imageTotal ?? 0 }} 张已识别</span>
+        </div>
       </div>
     </div>
 
+    <!-- 图表区 -->
     <div class="content-grid">
-      <section class="card">
+      <section class="card chart-card">
         <div class="card-header">
-          <div>
-            <h3 class="card-title">近 7 日访问趋势</h3>
-            <p class="card-subtitle">单位：次</p>
-          </div>
-          <span class="tag tag-primary">周报</span>
+          <h3 class="card-title">批次状态分布</h3>
+          <span v-if="!batchStatusData.length" class="tag tag-default">暂无数据</span>
         </div>
-        <div class="card-body">
-          <div class="chart">
-            <div
-              v-for="item in trendData"
-              :key="item.label"
-              class="chart-col"
-              :title="`${item.label}：${item.value} 次`"
-            >
-              <div
-                class="chart-bar"
-                :style="{ height: `${Math.round((item.value / maxTrend) * 100)}%` }"
-              ></div>
-              <span class="chart-label">{{ item.label }}</span>
-            </div>
-          </div>
-        </div>
+        <div v-if="batchStatusData.length" ref="statusChartRef" class="echart-box"></div>
+        <div v-else class="chart-empty">尚未创建批次</div>
       </section>
 
-      <section class="card">
+      <section class="card chart-card">
         <div class="card-header">
-          <div>
-            <h3 class="card-title">待办事项</h3>
-            <p class="card-subtitle">已完成 {{ completedCount }} / {{ todos.length }}</p>
-          </div>
+          <h3 class="card-title">各批次档案 / 图像对比</h3>
+          <span v-if="!batchImageStatsData.length" class="tag tag-default">暂无数据</span>
         </div>
-        <ul class="todo-list">
-          <li v-for="item in todos" :key="item.id" class="todo-item">
-            <input v-model="item.done" class="todo-check" type="checkbox" />
-            <span :class="{ done: item.done }">{{ item.text }}</span>
-          </li>
-        </ul>
+        <div v-if="batchImageStatsData.length" ref="imageStatsChartRef" class="echart-box"></div>
+        <div v-else class="chart-empty">尚未导入图像</div>
       </section>
     </div>
 
+    <!-- 近 7 日导入趋势 -->
+    <section class="card chart-card">
+      <div class="card-header">
+        <h3 class="card-title">近 7 日图像导入趋势</h3>
+        <span v-if="!recentImportsData.length" class="tag tag-default">暂无数据</span>
+      </div>
+      <div v-if="recentImportsData.length" ref="trendChartRef" class="echart-box echart-box-lg"></div>
+      <div v-else class="chart-empty">最近 7 天没有导入记录</div>
+    </section>
+
+    <!-- 最近活动 -->
     <section class="card">
       <div class="card-header">
-        <h3 class="card-title">最新动态</h3>
-        <button class="btn btn-sm" type="button">查看全部</button>
+        <h3 class="card-title">最近活动</h3>
       </div>
-      <div class="table-wrapper">
+      <div v-if="activities.length" class="table-wrapper">
         <table class="table">
           <thead>
             <tr>
-              <th>操作人</th>
-              <th>操作内容</th>
+              <th>类型</th>
+              <th>详情</th>
               <th>时间</th>
-              <th>状态</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in activities" :key="item.action">
-              <td>
-                <div class="user-cell">
-                  <span class="cell-avatar">{{ item.initials }}</span>
-                  <span>{{ item.user }}</span>
-                </div>
-              </td>
-              <td>{{ item.action }}</td>
-              <td>{{ item.time }}</td>
-              <td>
-                <span class="tag" :class="item.tag">{{ item.status }}</span>
-              </td>
+            <tr v-for="(item, idx) in activities" :key="idx">
+              <td><span class="tag" :class="activityTag(item)">{{ activityTypeName(item) }}</span></td>
+              <td>{{ activityLabel(item) }}</td>
+              <td>{{ formatTime(item.time) }}</td>
             </tr>
           </tbody>
         </table>
       </div>
+      <div v-else class="chart-empty">暂无活动记录</div>
     </section>
   </div>
 </template>
@@ -286,107 +456,79 @@ const completedCount = computed(() => todos.value.filter((item) => item.done).le
 .stat-foot {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 8px;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--color-text-3);
+  flex-wrap: wrap;
+}
+
+.stat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.stat-pill-primary {
+  color: #2563eb;
+  background-color: #eef4ff;
+}
+
+.stat-pill-success {
+  color: #16a34a;
+  background-color: #e8f7ee;
+}
+
+.stat-desc {
   font-size: 12px;
   color: var(--color-text-3);
 }
 
-.stat-delta.up {
-  color: var(--color-success);
+.progress-wrap {
+  width: 80px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: var(--color-border);
+  overflow: hidden;
 }
 
-.stat-delta.down {
-  color: var(--color-danger);
+.progress-bar {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+  transition: width 0.3s ease;
 }
 
 .content-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
   margin: 16px 0;
 }
 
-.chart {
-  display: flex;
-  align-items: flex-end;
-  gap: 14px;
-  height: 216px;
+.chart-card {
+  min-height: 320px;
 }
 
-.chart-col {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  height: 100%;
-}
-
-.chart-bar {
+.echart-box {
   width: 100%;
-  max-width: 38px;
-  border-radius: 6px 6px 0 0;
-  background: linear-gradient(180deg, #60a5fa, #2563eb);
-  transition: opacity 0.18s ease;
+  height: 280px;
 }
 
-.chart-col:hover .chart-bar {
-  opacity: 0.82;
+.echart-box-lg {
+  height: 280px;
 }
 
-.chart-label {
-  font-size: 12px;
-  color: var(--color-text-3);
-}
-
-.todo-list {
-  padding: 8px 0;
-}
-
-.todo-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 20px;
-  font-size: 13px;
-  color: var(--color-text-2);
-}
-
-.todo-item + .todo-item {
-  border-top: 1px solid var(--color-border);
-}
-
-.todo-check {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--color-primary);
-}
-
-.todo-item .done {
-  color: var(--color-text-3);
-  text-decoration: line-through;
-}
-
-.user-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--color-text-1);
-}
-
-.cell-avatar {
+.chart-empty {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background-color: var(--color-primary-soft);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-primary);
+  height: 240px;
+  color: var(--color-text-3);
+  font-size: 13px;
 }
 
 @media (max-width: 1200px) {

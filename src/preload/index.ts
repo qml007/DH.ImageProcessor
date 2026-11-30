@@ -150,6 +150,18 @@ const api = {
   recognizeRegion: (payload: unknown): Promise<unknown> =>
     ipcRenderer.invoke('ocr:recognize-region', payload),
 
+  // Dashboard 工作台统计
+  dashboardGetOverview: (): Promise<unknown> =>
+    ipcRenderer.invoke('dashboard:overview'),
+  dashboardGetBatchStatus: (): Promise<unknown> =>
+    ipcRenderer.invoke('dashboard:batch-status'),
+  dashboardGetBatchImageStats: (): Promise<unknown> =>
+    ipcRenderer.invoke('dashboard:batch-image-stats'),
+  dashboardGetRecentImports: (): Promise<unknown> =>
+    ipcRenderer.invoke('dashboard:recent-imports'),
+  dashboardGetRecentActivities: (): Promise<unknown> =>
+    ipcRenderer.invoke('dashboard:recent-activities'),
+
   onPdfExportProgress: (callback: (progress: unknown) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, progress: unknown): void =>
       callback(progress)
