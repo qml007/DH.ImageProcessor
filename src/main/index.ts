@@ -610,7 +610,7 @@ function createWindow(): void {
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
   // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  electronApp.setAppUserModelId('com.DH.ImageProcessor')
 
   // Serve bundled static assets (pdf.js cmaps / standard fonts) over a fetchable scheme
   protocol.handle(ASSET_SCHEME, async (request) => {
