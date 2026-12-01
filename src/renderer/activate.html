@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>授权激活</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+        font-size: 13px;
+        color: #1f2937;
+        background: #ffffff;
+        padding: 24px 28px;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 6px;
+      }
+      .header .icon {
+        width: 32px;
+        height: 32px;
+        background: #2563eb;
+        color: #fff;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 18px;
+      }
+      .header h1 {
+        font-size: 17px;
+        font-weight: 600;
+      }
+      .subtitle {
+        font-size: 12px;
+        color: #6b7280;
+        margin-bottom: 20px;
+      }
+
+      .section-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: #374151;
+        margin-bottom: 10px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid #e5e7eb;
+      }
+
+      .info-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .info-item label {
+        width: 76px;
+        flex-shrink: 0;
+        font-size: 12px;
+        color: #6b7280;
+      }
+      .info-item .value-wrap {
+        flex: 1;
+        display: flex;
+        gap: 6px;
+      }
+      .info-item .value {
+        flex: 1;
+        font-family: 'Consolas', 'Courier New', monospace;
+        font-size: 12px;
+        background: #f3f4f6;
+        border: 1px solid #e5e7eb;
+        border-radius: 4px;
+        padding: 6px 10px;
+        word-break: break-all;
+        color: #111827;
+      }
+      .copy-btn {
+        flex-shrink: 0;
+        padding: 4px 10px;
+        border: 1px solid #d1d5db;
+        background: #fff;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 12px;
+        color: #374151;
+        transition: background 0.15s;
+      }
+      .copy-btn:hover {
+        background: #f3f4f6;
+        border-color: #9ca3af;
+      }
+      .copy-btn.copied {
+        background: #dcfce7;
+        border-color: #22c55e;
+        color: #15803d;
+      }
+
+      .divider {
+        height: 1px;
+        background: #e5e7eb;
+        margin: 16px 0;
+      }
+
+      .file-row {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .file-input {
+        flex: 1;
+        border: 1px dashed #d1d5db;
+        border-radius: 4px;
+        padding: 8px 12px;
+        font-size: 12px;
+        color: #6b7280;
+        background: #fafafa;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .file-input.filled {
+        border-style: solid;
+        border-color: #22c55e;
+        color: #15803d;
+        background: #f0fdf4;
+      }
+      .browse-btn {
+        padding: 7px 14px;
+        border: 1px solid #d1d5db;
+        background: #fff;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .browse-btn:hover {
+        background: #f3f4f6;
+      }
+
+      .action-row {
+        display: flex;
+        gap: 10px;
+        margin-top: 6px;
+      }
+      .primary-btn {
+        flex: 1;
+        padding: 9px 16px;
+        border: none;
+        background: #2563eb;
+        color: #fff;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: 500;
+        transition: background 0.15s;
+      }
+      .primary-btn:hover {
+        background: #1d4ed8;
+      }
+      .primary-btn:disabled {
+        background: #93c5fd;
+        cursor: not-allowed;
+      }
+      .ghost-btn {
+        padding: 9px 16px;
+        border: 1px solid #d1d5db;
+        background: #fff;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 13px;
+        color: #374151;
+      }
+      .ghost-btn:hover {
+        background: #f3f4f6;
+      }
+
+      .message {
+        margin-top: 14px;
+        padding: 10px 12px;
+        border-radius: 6px;
+        font-size: 12px;
+        line-height: 1.5;
+        display: none;
+      }
+      .message.show {
+        display: block;
+      }
+      .message.error {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #b91c1c;
+      }
+      .message.success {
+        background: #f0fdf4;
+        border: 1px solid #bbf7d0;
+        color: #15803d;
+      }
+      .message.hint {
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        color: #1d4ed8;
+      }
+
+      .footer {
+        position: absolute;
+        bottom: 18px;
+        left: 28px;
+        right: 28px;
+        display: flex;
+        justify-content: flex-end;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="icon">📜</div>
+      <h1>授权激活</h1>
+    </div>
+    <p class="subtitle">请将以下信息发送给管理员以获取授权证书</p>
+
+    <div class="section-title">本机授权信息</div>
+    <div class="info-item">
+      <label>App Code</label>
+      <div class="value-wrap">
+        <div class="value" id="appCode">加载中...</div>
+        <button class="copy-btn" data-target="appCode">复制</button>
+      </div>
+    </div>
+    <div class="info-item">
+      <label>机器识别码</label>
+      <div class="value-wrap">
+        <div class="value" id="machineCode">加载中...</div>
+        <button class="copy-btn" data-target="machineCode">复制</button>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="section-title">安装授权证书</div>
+    <div class="file-row">
+      <div class="file-input" id="filePath">尚未选择文件</div>
+      <button class="browse-btn" id="browseBtn">浏览...</button>
+    </div>
+    <div class="action-row">
+      <button class="primary-btn" id="installBtn" disabled>安装并验证</button>
+    </div>
+
+    <div class="message" id="message"></div>
+
+    <div class="footer">
+      <button class="ghost-btn" id="quitBtn">退出程序</button>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id)
+
+      // 初始错误提示通过 main 进程 license:info 返回（不要用 hash，loadFile 下不稳定）
+
+      async function loadInfo() {
+        const result = await window.api.getLicenseInfo()
+        if (result.ok) {
+          $('appCode').textContent = result.appCode
+          $('machineCode').textContent = result.machineCode
+          if (result.initialError) {
+            showMessage(
+              '上一次验证失败：' + result.initialError,
+              'hint'
+            )
+          }
+        } else {
+          $('appCode').textContent = '读取失败'
+          $('machineCode').textContent = '读取失败'
+          showMessage('读取本机信息失败：' + result.message, 'error')
+        }
+      }
+
+      function showMessage(text, type) {
+        const el = $('message')
+        el.textContent = text
+        el.className = 'message show ' + type
+      }
+
+      function clearMessage() {
+        $('message').className = 'message'
+        $('message').textContent = ''
+      }
+
+      // 复制到剪贴板 + 视觉反馈
+      document.querySelectorAll('.copy-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const targetId = btn.dataset.target
+          const text = $(targetId).textContent
+          try {
+            await navigator.clipboard.writeText(text)
+            const origText = btn.textContent
+            btn.textContent = '已复制'
+            btn.classList.add('copied')
+            setTimeout(() => {
+              btn.textContent = origText
+              btn.classList.remove('copied')
+            }, 1500)
+          } catch (err) {
+            // 有些环境 clipboard API 不可用，降级用 hidden textarea
+            const ta = document.createElement('textarea')
+            ta.value = text
+            document.body.appendChild(ta)
+            ta.select()
+            try {
+              document.execCommand('copy')
+              btn.textContent = '已复制'
+              btn.classList.add('copied')
+              setTimeout(() => {
+                btn.textContent = '复制'
+                btn.classList.remove('copied')
+              }, 1500)
+            } catch {
+              showMessage('复制失败，请手动选中文本', 'error')
+            }
+            document.body.removeChild(ta)
+          }
+        })
+      })
+
+      let selectedPath = ''
+
+      $('browseBtn').addEventListener('click', async () => {
+        clearMessage()
+        const result = await window.api.pickLicenseFile()
+        if (result.canceled) return
+        selectedPath = result.path
+        const display = result.name || result.path
+        const input = $('filePath')
+        input.textContent = display
+        input.classList.add('filled')
+        $('installBtn').disabled = false
+      })
+
+      $('installBtn').addEventListener('click', async () => {
+        if (!selectedPath) return
+        $('installBtn').disabled = true
+        $('installBtn').textContent = '正在验证...'
+        clearMessage()
+
+        try {
+          const result = await window.api.installLicense(selectedPath)
+          if (result.ok) {
+            showMessage(
+              '✓ 授权验证通过\n客户：' +
+                result.customer +
+                '\n到期：' +
+                result.expireAt +
+                '\n程序即将启动...',
+              'success'
+            )
+          } else {
+            showMessage('✗ ' + result.message, 'error')
+            $('installBtn').disabled = false
+            $('installBtn').textContent = '安装并验证'
+          }
+        } catch (err) {
+          showMessage('验证请求失败：' + (err.message || err), 'error')
+          $('installBtn').disabled = false
+          $('installBtn').textContent = '安装并验证'
+        }
+      })
+
+      $('quitBtn').addEventListener('click', () => {
+        window.api.quitApp()
+      })
+
+      // 启动
+      // 防御：如果 preload 没能注入 window.api（开发环境 loadURL 错误时），
+      // 直接显示错误而不是一直卡在"加载中"
+      if (!window.api || typeof window.api.getLicenseInfo !== 'function') {
+        $('appCode').textContent = '错误'
+        $('machineCode').textContent = '错误'
+        showMessage('window.api 未注入，激活窗口初始化失败。请联系开发者。', 'error')
+        $('installBtn').disabled = true
+      } else {
+        loadInfo()
+      }
+    </script>
+  </body>
+</html>

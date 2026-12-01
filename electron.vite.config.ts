@@ -28,6 +28,15 @@ export default defineConfig({
         '@renderer': resolve('src/renderer/src')
       }
     },
-    plugins: [vue()]
+    plugins: [vue()],
+    build: {
+      rollupOptions: {
+        // 主应用 + 激活窗口两个入口
+        input: {
+          index: resolve('src/renderer/index.html'),
+          activate: resolve('src/renderer/activate.html')
+        }
+      }
+    }
   }
 })

@@ -19,7 +19,12 @@ import {
 import { testAiConnection } from './ai/testConnection'
 import { streamChatCompletion, type AiChatMessageInput } from './ai/chat'
 import { getMachineCode } from './auth/machineCode'
-import { verifyLicense, getCurrentLicense } from './auth/license'
+import {
+  EXPECTED_APP_CODE,
+  getCurrentLicense,
+  installLicenseFile,
+  verifyLicense
+} from './auth/license'
 import {
   closeDatabase,
   countArcImageByArcIds,
@@ -80,6 +85,10 @@ import {
 
 const ASSET_SCHEME = 'app-asset'
 const ASSET_HOST = 'local'
+
+const IS_TEST_VERSION = true // 是否为测试版本
+const TEST_VALID_TO = '2027-07-01' // 测试版本有效期至
+const NEED_VERIFY_LICENSE = false // 重要！！！是否需要验证授权
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -483,6 +492,79 @@ function staticAssetRoot(): string {
   return is.dev ? join(__dirname, '../../src/renderer/public') : join(__dirname, '../renderer')
 }
 
+/** 激活窗口 HTML 在开发和生产下的路径 */
+function activateHtmlPath(): string {
+  return is.dev ? resolve(__dirname, '../../src/renderer/activate.html') : join(__dirname, '../renderer/activate.html')
+}
+
+/** 创建授权激活窗口；返回创建好的 BrowserWindow 以便外部持有引用 */
+function createLicenseWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 520,
+    height: 520,
+    resizable: false,
+    maximizable: false,
+    minimizable: true,
+    autoHideMenuBar: true,
+    title: '授权激活',
+    backgroundColor: '#ffffff',
+    icon,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false
+    }
+  })
+
+  win.setMenuBarVisibility(false)
+  win.loadFile(activateHtmlPath())
+
+  // 开发模式自动开 DevTools，方便排查激活窗口问题
+  if (is.dev) {
+    win.webContents.openDevTools({ mode: 'detach' })
+  }
+
+  return win
+}
+
+/**
+ * 阻塞等待用户在激活窗口完成授权安装（返回 true），
+ * 或主动关闭窗口 / 点退出（返回 false）。
+ */
+function waitForLicenseActivation(initialError: string): Promise<boolean> {
+  return new Promise((resolvePromise) => {
+    const win = createLicenseWindow()
+    let settled = false
+
+    const finish = (result: boolean): void => {
+      if (settled) return
+      settled = true
+      win.close()
+      resolvePromise(result)
+    }
+
+    // 激活窗口成功调用了 license:install 并收到 ok:true 时，
+    // 我们通过 ipcMain.handle 内部的回调来 finish(true)
+    // 这里用一个事件：监听 win.webContents 上的 'did-finish-load' 之后，
+    // 激活窗口会主动通过 IPC installLicense 返回 ok 结果，我们在 handler 里 finish
+    win.on('closed', () => {
+      // 如果还没 finish（比如用户直接点了右上角 X），视为放弃
+      if (!settled) finish(false)
+    })
+
+    // 把窗口和 finish 逻辑暴露给后面注册的 IPC handler
+    pendingLicenseActivation = { win, finish, initialError }
+  })
+}
+
+/** 临时保存当前正在等待的激活上下文，供 IPC handler 访问 */
+interface PendingLicenseActivation {
+  win: BrowserWindow
+  finish: (result: boolean) => void
+  initialError: string
+}
+
+let pendingLicenseActivation: PendingLicenseActivation | null = null
+
 function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
@@ -523,20 +605,99 @@ function createWindow(): void {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(async () => {
-  // 测试版，2027-07-01之前有效
-  if (new Date().getTime() > new Date('2027-07-01').getTime()) {
-    dialog.showErrorBox('测试版已过期', '请使用正式版')
-    app.quit()
-    return
+  if (IS_TEST_VERSION) {
+    // 是测试版，有效期至 TEST_VALID_TO
+    if (new Date().getTime() > new Date(TEST_VALID_TO).getTime()) {
+      dialog.showErrorBox('测试版已过期', '请使用正式版')
+      app.quit()
+      return
+    }
   }
 
-  // ---------- 授权验证（最高优先级，失败则直接退出） ----------
-  /* const licenseResult = await verifyLicense()
-  if (!licenseResult.ok) {
-    dialog.showErrorBox('授权验证失败', licenseResult.message)
-    // app.quit() //暂不退出
-    //return
-  } */
+  // ---------- 激活窗口使用的 4 个授权 IPC（必须在 verifyLicense 之前注册） ----------
+
+  // 返回 appCode / machineCode / 初始失败原因，让用户拷走给管理员做证书
+  ipcMain.handle('license:info', async () => {
+    let machineCode = ''
+    try {
+      machineCode = await getMachineCode()
+    } catch (error) {
+      console.error('Failed to get machine code:', error)
+      return { ok: false, message: '无法读取本机识别码' }
+    }
+    return {
+      ok: true,
+      appCode: EXPECTED_APP_CODE,
+      machineCode,
+      initialError: pendingLicenseActivation?.initialError ?? ''
+    }
+  })
+
+  // 弹文件选择框，让用户选 license 文件
+  ipcMain.handle('license:pick', async () => {
+    const result = await dialog.showOpenDialog({
+      title: '选择授权证书文件',
+      filters: [{ name: '授权证书', extensions: ['json'] }],
+      properties: ['openFile']
+    })
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true }
+    }
+    const path = result.filePaths[0]
+    return { canceled: false, path, name: basename(path) }
+  })
+
+  // 安装并验证：复制到 userData/license.json，再验一遍
+  ipcMain.handle('license:install', async (_event, filePath: string) => {
+    const result = await installLicenseFile(filePath)
+    if (result.ok) {
+      // 成功 → 通知激活窗口可以关闭了
+      if (pendingLicenseActivation) {
+        const { finish } = pendingLicenseActivation
+        pendingLicenseActivation = null
+        // 异步关窗，让 IPC 调用先正常返回
+        queueMicrotask(() => finish(true))
+      }
+      return {
+        ok: true,
+        customer: result.customer,
+        expireAt: result.expireAt,
+        message: '授权验证通过'
+      }
+    }
+    return { ok: false, message: result.message }
+  })
+
+  // 退出程序（激活窗口点"退出程序"按钮）
+  ipcMain.handle('license:quit', () => {
+    if (pendingLicenseActivation) {
+      const { finish } = pendingLicenseActivation
+      pendingLicenseActivation = null
+      queueMicrotask(() => finish(false))
+    } else {
+      app.quit()
+    }
+  })
+
+  if (NEED_VERIFY_LICENSE) {
+    // 需要验证授权证书
+    // ---------- 授权验证（最高优先级，失败则弹出激活窗口让用户安装证书） ----------
+    let licenseResult = await verifyLicense()
+    if (!licenseResult.ok) {
+      const activated = await waitForLicenseActivation(licenseResult.message)
+      if (!activated) {
+        app.quit()
+        return
+      }
+      // 重新跑一次验证（install handler 内部其实已经验过，这里双保险）
+      licenseResult = await verifyLicense()
+      if (!licenseResult.ok) {
+        dialog.showErrorBox('授权仍然无效', licenseResult.message)
+        app.quit()
+        return
+      }
+    }
+  }
 
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.DH.ImageProcessor')

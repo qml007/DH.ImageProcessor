@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { verify } from 'crypto'
-import { readFile } from 'fs/promises'
-import { join } from 'path'
+import { copyFile, readFile, stat } from 'fs/promises'
+import { extname, join, resolve } from 'path'
 import { getMachineCode } from './machineCode'
 
 /**
@@ -18,7 +18,7 @@ Ml05OviH1SGTu9P8ro9CS7ibhKOh9JCJnhKLbNukwvAgYTpLlb0d++lEi3uItw5a
 8QIDAQAB
 -----END PUBLIC KEY-----`
 
-const EXPECTED_APP_CODE = 'DH.ImageProcessor'
+export const EXPECTED_APP_CODE = 'DH.ImageProcessor'
 const LICENSE_FILE_NAME = 'license.json'
 
 interface LicensePayload {
@@ -79,22 +79,56 @@ function todayMidnight(): number {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
 }
 
-/** 返回授权文件路径（userData 下） */
-function getLicensePath(): string {
-  return join(app.getPath('userData'), LICENSE_FILE_NAME)
+interface LicenseFileReadOk {
+  ok: true
+  data: LicenseFile
 }
 
-/** 从磁盘读取并解析 license.json；文件不存在或格式错误时返回 null */
-async function readLicenseFile(): Promise<LicenseFile | null> {
+interface LicenseFileReadFail {
+  ok: false
+  message: string
+}
+
+type LicenseFileReadResult = LicenseFileReadOk | LicenseFileReadFail
+
+/** 从磁盘读取并解析 license.json；返回结果包含具体的错误信息 */
+async function readLicenseFile(): Promise<LicenseFileReadResult> {
+  const path = getLicensePath()
+  let raw: string
+
+  // 1) 读文件
   try {
-    const raw = await readFile(getLicensePath(), 'utf8')
-    const data = JSON.parse(raw) as LicenseFile
-    if (!data.payload || typeof data.signature !== 'string') return null
-    return data
+    raw = await readFile(path, 'utf8')
   } catch (error) {
-    console.warn('[license] Failed to read license file:', error)
-    return null
+    const err = error as NodeJS.ErrnoException
+    if (err?.code === 'ENOENT') {
+      return { ok: false, message: `未找到授权文件：${path}` }
+    }
+    return { ok: false, message: `读取授权文件失败：${err?.message ?? error}` }
   }
+
+  // 2) JSON 解析
+  let data: unknown
+  try {
+    data = JSON.parse(raw)
+  } catch (error) {
+    const err = error as Error
+    return { ok: false, message: `授权文件 JSON 格式错误：${err.message}` }
+  }
+
+  // 3) 结构完整性检查
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { ok: false, message: '授权文件结构不完整（最外层应为对象）' }
+  }
+  const lf = data as Partial<LicenseFile>
+  if (!lf.payload || typeof lf.payload !== 'object') {
+    return { ok: false, message: '授权文件缺少 payload 字段' }
+  }
+  if (typeof lf.signature !== 'string') {
+    return { ok: false, message: '授权文件缺少 signature 字段' }
+  }
+
+  return { ok: true, data: data as LicenseFile }
 }
 
 /**
@@ -102,11 +136,12 @@ async function readLicenseFile(): Promise<LicenseFile | null> {
  * 全部通过后把授权信息缓存到内存，供主界面展示。
  */
 export async function verifyLicense(): Promise<VerificationResult> {
-  const file = await readLicenseFile()
-  if (!file) {
-    return { ok: false, message: `未找到授权文件：${getLicensePath()}` }
+  const read = await readLicenseFile()
+  if (!read.ok) {
+    return { ok: false, message: read.message }
   }
 
+  const file = read.data
   const payload = file.payload
 
   // ---------- 基础字段完整性检查 ----------
@@ -197,4 +232,53 @@ let licenseCache: VerificationSuccess | null = null
 /** 取缓存的授权信息（供主界面展示）；尚未验证时返回 null */
 export function getCurrentLicense(): VerificationSuccess | null {
   return licenseCache
+}
+
+/** 清空授权缓存（在重新验证前调用） */
+export function resetLicenseCache(): void {
+  licenseCache = null
+}
+
+/** 返回授权文件路径（userData 下） */
+export function getLicensePath(): string {
+  return join(app.getPath('userData'), LICENSE_FILE_NAME)
+}
+
+/**
+ * 把用户选中的 license 文件复制到 userData 下并重新验证。
+ * 会做后缀校验、大小限制、路径安全检查，再调用 verifyLicense() 验签和字段。
+ */
+export async function installLicenseFile(sourcePath: string): Promise<VerificationResult> {
+  resetLicenseCache()
+
+  // 1) 路径安全：resolve 后再取后缀
+  const resolved = resolve(sourcePath)
+  if (extname(resolved).toLowerCase() !== '.json') {
+    return { ok: false, message: '授权文件必须是 .json 格式' }
+  }
+
+  // 2) 大小限制：license.json 正常只有几 KB，超过 100KB 肯定是错的
+  try {
+    const fileStat = await stat(resolved)
+    if (fileStat.size > 100 * 1024) {
+      return { ok: false, message: '授权文件过大（超过 100KB）' }
+    }
+    if (fileStat.size === 0) {
+      return { ok: false, message: '授权文件为空' }
+    }
+  } catch {
+    return { ok: false, message: '无法读取授权文件' }
+  }
+
+  // 3) 复制到目标位置
+  const target = getLicensePath()
+  try {
+    await copyFile(resolved, target)
+  } catch (error) {
+    console.error('[license] copyFile failed:', error)
+    return { ok: false, message: '写入授权文件失败' }
+  }
+
+  // 4) 重新验证
+  return verifyLicense()
 }

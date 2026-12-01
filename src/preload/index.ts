@@ -11,6 +11,12 @@ const api = {
   openTempDir: (): Promise<unknown> => ipcRenderer.invoke('settings:open-temp-dir'),
   getMachineCode: (): Promise<unknown> => ipcRenderer.invoke('settings:machine-code'),
   getLicense: (): Promise<unknown> => ipcRenderer.invoke('license:get'),
+  // 激活窗口专用的 4 个接口
+  getLicenseInfo: (): Promise<unknown> => ipcRenderer.invoke('license:info'),
+  pickLicenseFile: (): Promise<unknown> => ipcRenderer.invoke('license:pick'),
+  installLicense: (payload: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('license:install', payload),
+  quitApp: (): Promise<unknown> => ipcRenderer.invoke('license:quit'),
   setDefaultBgColor: (payload: unknown): Promise<unknown> =>
     ipcRenderer.invoke('settings:set-default-bg-color', payload),
   saveTempImage: (payload: unknown): Promise<unknown> =>

@@ -62,6 +62,27 @@ export interface LicenseResult {
   expireAt?: string
 }
 
+export interface LicenseInfoResult {
+  ok: boolean
+  appCode?: string
+  machineCode?: string
+  initialError?: string
+  message?: string
+}
+
+export interface LicensePickResult {
+  canceled: boolean
+  path?: string
+  name?: string
+}
+
+export interface LicenseInstallResult {
+  ok: boolean
+  message?: string
+  customer?: string
+  expireAt?: string
+}
+
 export interface SetDefaultBgColorPayload {
   color: string
 }
@@ -1041,6 +1062,10 @@ export interface RendererApi {
   openTempDir: () => Promise<OpenTempDirResult>
   getMachineCode: () => Promise<MachineCodeResult>
   getLicense: () => Promise<LicenseResult>
+  getLicenseInfo: () => Promise<LicenseInfoResult>
+  pickLicenseFile: () => Promise<LicensePickResult>
+  installLicense: (path: string) => Promise<LicenseInstallResult>
+  quitApp: () => Promise<void>
   setDefaultBgColor: (payload: SetDefaultBgColorPayload) => Promise<SetDefaultBgColorResult>
   saveTempImage: (payload: SaveTempImagePayload) => Promise<SaveTempImageResult>
   readTempImage: (payload: ReadTempImagePayload) => Promise<ReadTempImageResult>
