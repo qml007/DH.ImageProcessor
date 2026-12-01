@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   RouterLink,
   RouterView,
@@ -9,6 +9,7 @@ import {
 } from 'vue-router'
 import { consumeTabReplace } from '../utils/tabs'
 import { imageStore } from '../stores/imageStore'
+import type { LicenseResult } from '../../../preload/index.d'
 
 interface MenuItem {
   path: string
@@ -26,6 +27,16 @@ const route = useRoute()
 const router = useRouter()
 
 const keyword = ref('')
+const license = ref<LicenseResult | null>(null)
+
+onMounted(async () => {
+  try {
+    const result = await window.api.getLicense()
+    if ((result as LicenseResult).ok) license.value = result as LicenseResult
+  } catch {
+    // 授权已在主进程验证失败就退出了，这里一般不会跑到
+  }
+})
 
 const menuGroups: MenuGroup[] = [
   {
@@ -367,11 +378,18 @@ const handleSearch = (): void => {
             <span class="badge-dot"></span>
           </button>
 
-          <div class="user-chip">
-            <span class="avatar">管</span>
+          <div class="user-chip" v-if="license">
+            <span class="avatar customer-avatar">{{ license.customer?.slice(0, 1) ?? '授' }}</span>
             <div class="user-info">
-              <strong>管理员</strong>
-              <span>admin@example.com</span>
+              <strong class="customer-name">{{ license.customer ?? '授权用户' }}</strong>
+              <span class="license-sub">授权到期 · {{ license.expireAt ?? '--' }}</span>
+            </div>
+          </div>
+          <div class="user-chip" v-else>
+            <span class="avatar">授</span>
+            <div class="user-info">
+              <strong>未授权</strong>
+              <span>--</span>
             </div>
           </div>
         </div>
@@ -708,6 +726,17 @@ const handleSearch = (): void => {
 .user-info strong {
   font-size: 13px;
   font-weight: 600;
+}
+
+.customer-name {
+  max-width: 200px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.license-sub {
+  font-size: 11px;
 }
 
 .user-info span {

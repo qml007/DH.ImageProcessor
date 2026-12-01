@@ -53,6 +53,15 @@ export interface MachineCodeResult {
   message?: string
 }
 
+// ---------- 授权信息 ----------
+
+export interface LicenseResult {
+  ok: boolean
+  customer?: string
+  issuedAt?: string
+  expireAt?: string
+}
+
 export interface SetDefaultBgColorPayload {
   color: string
 }
@@ -1031,6 +1040,7 @@ export interface RendererApi {
   selectTempDir: () => Promise<SelectTempDirResult>
   openTempDir: () => Promise<OpenTempDirResult>
   getMachineCode: () => Promise<MachineCodeResult>
+  getLicense: () => Promise<LicenseResult>
   setDefaultBgColor: (payload: SetDefaultBgColorPayload) => Promise<SetDefaultBgColorResult>
   saveTempImage: (payload: SaveTempImagePayload) => Promise<SaveTempImageResult>
   readTempImage: (payload: ReadTempImagePayload) => Promise<ReadTempImageResult>
