@@ -88,7 +88,7 @@ const ASSET_HOST = 'local'
 
 const IS_TEST_VERSION = true // 是否为测试版本
 const TEST_VALID_TO = '2027-07-01' // 测试版本有效期至
-const NEED_VERIFY_LICENSE = false // 重要！！！是否需要验证授权
+const NEED_VERIFY_LICENSE = true // 重要！！！是否需要验证授权
 
 protocol.registerSchemesAsPrivileged([
   {
