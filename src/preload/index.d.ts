@@ -114,8 +114,10 @@ export interface SaveTempImagePayload {
 
 export interface SaveTempImageResult {
   ok: boolean
-  /** 相对于临时文件夹的路径，如 arc/{arcId}/{imageId}/{seqNo}.png */
+  /** 相对于临时文件夹的路径，如 arc/{arcId}/{imageId}/{seqNo}.jpg */
   relPath?: string
+  /** 实际写入的 JPEG 文件字节数 */
+  size?: number
   message?: string
 }
 

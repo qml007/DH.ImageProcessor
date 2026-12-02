@@ -19,6 +19,8 @@ export interface EditableImage extends ImportedImage {
   arcId: string
   rotation: number
   tempPath?: string
+  /** 当前处理版本的临时文件字节数（从 saveTempImage 返回或 stat 临时文件得到） */
+  currentSize?: number
   history: ImageHistoryState[]
   historyIndex: number
 }

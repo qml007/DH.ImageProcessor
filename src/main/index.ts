@@ -2076,7 +2076,7 @@ app.whenReady().then(async () => {
         const jpegBuffer = await sharp(raw).jpeg({ quality: 80, mozjpeg: true }).toBuffer()
         await writeFile(filePath, jpegBuffer)
 
-        return { ok: true, relPath: ['arc', safeArc, safeImage, `${seqNo}.jpg`].join('/') }
+        return { ok: true, relPath: ['arc', safeArc, safeImage, `${seqNo}.jpg`].join('/'), size: jpegBuffer.length }
       } catch (error) {
         console.error('Failed to save temp image:', error)
         return { ok: false, message: '写入临时文件夹失败' }

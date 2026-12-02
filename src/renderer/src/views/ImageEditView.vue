@@ -576,14 +576,36 @@ const resolutionText = computed(() =>
     : ''
 )
 
-// 从 dataUrl 估算当前图片（经过编辑后）的字节大小
+// 当前图片"处理版本"的真实文件大小：
+// 优先用 saveTempImage 返回的 currentSize；没有则 stat 临时文件；都没有 fallback 原始大小
 const currentImageSize = computed((): number => {
-  const dataUrl = image.value?.dataUrl
-  if (!dataUrl) return 0
-  const comma = dataUrl.indexOf(',')
-  if (comma < 0) return 0
-  return Math.round(((dataUrl.length - comma - 1) * 3) / 4)
+  const target = image.value
+  if (!target) return 0
+  if (typeof target.currentSize === 'number') return target.currentSize
+  return target.size
 })
+
+// 首次进入 ImageEditView 时，如果图片已有 tempPath 但还没 currentSize（历史遗留数据），
+// 异步 stat 一下真实大小存进去。编辑 / 恢复时 persistState / restoreState 已经自动处理。
+watch(
+  () => [image.value?.id, image.value?.tempPath, image.value?.currentSize] as const,
+  async ([id, tempPath, currentSize]) => {
+    if (!id || !tempPath || typeof currentSize === 'number') return
+    try {
+      const stat = (await window.api.batchStatTempImages({ paths: [tempPath] })) as Record<
+        string,
+        number
+      >
+      const size = stat[tempPath]
+      if (typeof size === 'number') {
+        imageStore.update(id, { currentSize: size })
+      }
+    } catch {
+      /* 忽略 */
+    }
+  },
+  { immediate: true }
+)
 
 const syncResolution = (): void => {
   const img = imgRef.value
@@ -1625,6 +1647,7 @@ const persistState = async (
       rotation: target.rotation,
       label: '原始图片'
     })
+    imageStore.update(target.id, { currentSize: base.size })
 
     seq = 1
   }
@@ -1658,7 +1681,7 @@ const persistState = async (
     rotation,
     label
   })
-  imageStore.update(target.id, { dataUrl })
+  imageStore.update(target.id, { dataUrl, currentSize: saved.size })
 
   return true
 }
@@ -1687,10 +1710,23 @@ const restoreState = async (index: number): Promise<void> => {
       rotation: entry.rotation
     })
 
+    // 从临时文件 stat 真实大小（这条历史版本保存时可能还没返回 size）
+    let currentSize: number | undefined
+    try {
+      const stat = (await window.api.batchStatTempImages({ paths: [entry.tempPath] })) as Record<
+        string,
+        number
+      >
+      currentSize = stat[entry.tempPath]
+    } catch {
+      /* 忽略 stat 失败 */
+    }
+
     imageStore.update(target.id, {
       dataUrl: read.dataUrl,
       rotation: entry.rotation,
-      tempPath: entry.tempPath
+      tempPath: entry.tempPath,
+      currentSize
     })
     imageStore.moveHistory(target.id, index)
 

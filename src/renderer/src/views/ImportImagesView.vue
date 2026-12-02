@@ -136,7 +136,8 @@ const refreshCurrentSizes = async (): Promise<void> => {
   }
 }
 
-const currentSize = (item: { size: number; tempPath?: string }): number => {
+const currentSize = (item: { size: number; tempPath?: string; currentSize?: number }): number => {
+  if (typeof item.currentSize === 'number') return item.currentSize
   if (item.tempPath) {
     return currentSizeMap.value[item.tempPath] ?? item.size
   }
