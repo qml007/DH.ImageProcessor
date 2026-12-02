@@ -624,8 +624,17 @@ let bitDepthToken = 0
 
 const refreshBitDepth = async (): Promise<void> => {
   const target = image.value
-  // 优先取原始文件（与格式/大小同源）；PDF 页面无独立源文件时回退到临时文件
-  const source = target?.path && !target.path.includes('#page=') ? target.path : target?.tempPath
+  if (!target) return
+
+  // historyIndex === 0 表示当前显示的是"原始图片"历史版本，显示原始文件的位深度；
+  // 其余情况显示当前处理版本临时文件的位深度。
+  const showingOriginal = target.historyIndex === 0
+  const source = showingOriginal
+    ? target.path && !target.path.includes('#page=')
+      ? target.path
+      : target.tempPath
+    : target.tempPath
+
   const token = ++bitDepthToken
 
   if (!source) {
@@ -1496,6 +1505,16 @@ watch(
     if (pageNumberMode.value) cancelPageNumber()
     void refreshBitDepth()
     void nextTick(syncResolution)
+  }
+)
+
+// 切换历史版本（historyIndex 变化）时也刷新位深度——原始版本显示原始位深度，
+// 处理后版本显示当前临时文件的位深度
+watch(
+  () => image.value?.historyIndex,
+  (idx, prev) => {
+    if (idx === undefined || idx === prev) return
+    void refreshBitDepth()
   }
 )
 
