@@ -60,7 +60,8 @@ const loadImage = (src: string): Promise<HTMLImageElement> =>
     img.src = src
   })
 
-const PDF_JPEG_QUALITY = 0.92
+const PDF_JPEG_QUALITY = 0.80
+const EDIT_JPEG_QUALITY = 0.80
 
 export function isPdfReadyDataUrl(dataUrl: string): boolean {
   return /^data:image\/(jpeg|png)[;,]/i.test(dataUrl.trim())
@@ -144,7 +145,7 @@ export async function cropRegionDataUrl(
   context.fillRect(0, 0, width, height)
   context.drawImage(img, sourceX, sourceY, width, height, 0, 0, width, height)
 
-  return canvas.toDataURL('image/png')
+  return canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY)
 }
 
 export async function rotateImage(
@@ -171,14 +172,18 @@ export async function rotateImage(
   context.drawImage(img, -width / 2, -height / 2)
 
   if (format === 'jpeg') {
-    return canvas.toDataURL('image/jpeg', 0.85)
+    return canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY)
   }
-  return canvas.toDataURL('image/png')
+  return canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY)
 }
 
 export type FlipDirection = 'horizontal' | 'vertical'
 
-export async function flipImage(dataUrl: string, direction: FlipDirection): Promise<string> {
+export async function flipImage(
+  dataUrl: string,
+  direction: FlipDirection,
+  bgColor = '#ffffff'
+): Promise<string> {
   const img = await loadImage(dataUrl)
 
   const width = img.naturalWidth
@@ -187,6 +192,9 @@ export async function flipImage(dataUrl: string, direction: FlipDirection): Prom
 
   const canvas = createCanvas(width, height)
   const context = getContext(canvas)
+
+  context.fillStyle = bgColor
+  context.fillRect(0, 0, width, height)
 
   if (direction === 'horizontal') {
     context.translate(width, 0)
@@ -198,7 +206,7 @@ export async function flipImage(dataUrl: string, direction: FlipDirection): Prom
 
   context.drawImage(img, 0, 0, width, height)
 
-  return canvas.toDataURL('image/png')
+  return canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY)
 }
 
 interface SkewAnalysis {
@@ -468,16 +476,15 @@ const rotateByAngle = (
   context.imageSmoothingEnabled = true
   context.imageSmoothingQuality = 'high'
 
-  if (!transparent) {
-    context.fillStyle = bgColor
-    context.fillRect(0, 0, width, height)
-  }
+  // JPEG 不支持 alpha，无论原来是否透明都铺底色
+  context.fillStyle = bgColor
+  context.fillRect(0, 0, width, height)
 
   context.translate(width / 2, height / 2)
   context.rotate(radians)
   context.drawImage(image, -width / 2, -height / 2, width, height)
 
-  return canvas.toDataURL('image/png')
+  return canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY)
 }
 
 // 粗扫 -90°~90°，判断文字行是横向（0° 附近）还是纵向（±90° 附近）
@@ -524,7 +531,7 @@ const createScaledDataUrl = (image: HTMLImageElement): string => {
   context.fillRect(0, 0, width, height)
   context.drawImage(image, 0, 0, width, height)
 
-  return canvas.toDataURL('image/jpeg', 0.85)
+  return canvas.toDataURL('image/jpeg', 0.80)
 }
 
 // 顺时针与逆时针整转都能让文字行恢复水平，需借助 OCR 置信度判断哪个方向才是正立
@@ -662,7 +669,7 @@ export async function grayscaleImage(dataUrl: string): Promise<string> {
 
   sampler.context.putImageData(sampler.imageData, 0, 0)
 
-  return sampler.canvas.toDataURL('image/png')
+  return sampler.canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY)
 }
 
 export async function vintageImage(dataUrl: string): Promise<string> {
@@ -688,7 +695,7 @@ export async function vintageImage(dataUrl: string): Promise<string> {
 
   sampler.context.putImageData(sampler.imageData, 0, 0)
 
-  return sampler.canvas.toDataURL('image/png')
+  return sampler.canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY)
 }
 
 const SHARPEN_AMOUNT = 0.9
@@ -754,7 +761,7 @@ export async function sharpenImage(dataUrl: string): Promise<string> {
 
   sampler.context.putImageData(sampler.imageData, 0, 0)
 
-  return sampler.canvas.toDataURL('image/png')
+  return sampler.canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY)
 }
 
 export async function createPixelSampler(dataUrl: string): Promise<PixelSampler> {
@@ -819,7 +826,7 @@ export function removeSimilarColor(
 
   sampler.context.putImageData(sampler.imageData, 0, 0)
 
-  return { dataUrl: sampler.canvas.toDataURL('image/png'), changed }
+  return { dataUrl: sampler.canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY), changed }
 }
 
 export interface RegionRect {
@@ -899,7 +906,7 @@ export async function maskRegion(
 
   context.putImageData(imageData, 0, 0)
 
-  return { dataUrl: canvas.toDataURL('image/png'), changed }
+  return { dataUrl: canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY), changed }
 }
 
 export interface CenterRegionResult extends ColorRemovalResult {
@@ -963,7 +970,7 @@ export async function centerRegion(
   context.putImageData(imageData, 0, 0)
 
   return {
-    dataUrl: canvas.toDataURL('image/png'),
+    dataUrl: canvas.toDataURL('image/jpeg', EDIT_JPEG_QUALITY),
     changed,
     offsetX: targetLeft - left,
     offsetY: targetTop - top

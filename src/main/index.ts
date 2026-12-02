@@ -2052,7 +2052,8 @@ app.whenReady().then(async () => {
     }
   })
 
-  // Persist a rendered image into the temp directory, under arc/{arcId}/{imageId}/{seqNo}.{ext}
+  // Persist a rendered image into the temp directory, under arc/{arcId}/{imageId}/{seqNo}.jpg
+  // 无论前端传来 PNG / JPEG，都用 sharp 统一重编码为 JPEG（quality 80, mozjpeg）
   // 返回相对临时目录的路径（写入数据库的就是这个相对路径）
   ipcMain.handle(
     'image:save-temp',
@@ -2061,19 +2062,21 @@ app.whenReady().then(async () => {
         const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(payload.dataUrl)
         if (!match) return { ok: false, message: '图片数据格式无效' }
 
-        const ext = MIME_TO_EXT[match[1]] ?? 'png'
         const safeArc = payload.arcId.replace(/[^a-zA-Z0-9_-]/g, '') || 'arc'
         const safeImage = payload.imageId.replace(/[^a-zA-Z0-9_-]/g, '') || 'image'
         const seqNo = Number.isFinite(payload.seqNo) ? payload.seqNo : 0
 
         const tempDir = await ensureTempDir()
-        const relPath = ['arc', safeArc, safeImage, `${seqNo}.${ext}`].join('/')
-        const filePath = join(tempDir, 'arc', safeArc, safeImage, `${seqNo}.${ext}`)
+        const filePath = join(tempDir, 'arc', safeArc, safeImage, `${seqNo}.jpg`)
 
         await mkdir(join(tempDir, 'arc', safeArc, safeImage), { recursive: true })
-        await writeFile(filePath, Buffer.from(match[2], 'base64'))
 
-        return { ok: true, relPath }
+        // 强制用 sharp 重编码为 JPEG（mozjpeg 引擎，quality 80）
+        const raw = Buffer.from(match[2], 'base64')
+        const jpegBuffer = await sharp(raw).jpeg({ quality: 80, mozjpeg: true }).toBuffer()
+        await writeFile(filePath, jpegBuffer)
+
+        return { ok: true, relPath: ['arc', safeArc, safeImage, `${seqNo}.jpg`].join('/') }
       } catch (error) {
         console.error('Failed to save temp image:', error)
         return { ok: false, message: '写入临时文件夹失败' }

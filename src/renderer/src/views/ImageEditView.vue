@@ -1749,7 +1749,7 @@ const flip = async (direction: FlipDirection): Promise<void> => {
 
   processing.value = true
   try {
-    const flippedDataUrl = await flipImage(target.dataUrl, direction)
+    const flippedDataUrl = await flipImage(target.dataUrl, direction, batchBgColor.value)
     const label = direction === 'horizontal' ? '水平翻转' : '垂直翻转'
     const done = await persistState(target, flippedDataUrl, target.rotation, label)
 
