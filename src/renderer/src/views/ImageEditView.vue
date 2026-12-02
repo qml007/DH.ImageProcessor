@@ -576,6 +576,15 @@ const resolutionText = computed(() =>
     : ''
 )
 
+// 从 dataUrl 估算当前图片（经过编辑后）的字节大小
+const currentImageSize = computed((): number => {
+  const dataUrl = image.value?.dataUrl
+  if (!dataUrl) return 0
+  const comma = dataUrl.indexOf(',')
+  if (comma < 0) return 0
+  return Math.round(((dataUrl.length - comma - 1) * 3) / 4)
+})
+
 const syncResolution = (): void => {
   const img = imgRef.value
   if (!img || !img.naturalWidth || !img.naturalHeight) {
@@ -2537,8 +2546,12 @@ const handleAction = (action: EditAction): void => {
               <strong>{{ resolutionText || '读取中…' }}</strong>
             </li>
             <li>
-              <span>大小</span>
+              <span>原始大小</span>
               <strong>{{ formatSize(image.size) }}</strong>
+            </li>
+            <li>
+              <span>当前大小</span>
+              <strong>{{ currentImageSize ? formatSize(currentImageSize) : '读取中…' }}</strong>
             </li>
             <li>
               <span>位深度</span>
