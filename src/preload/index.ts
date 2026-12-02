@@ -25,6 +25,8 @@ const api = {
     ipcRenderer.invoke('image:read-file', payload),
   readTempImage: (payload: unknown): Promise<unknown> =>
     ipcRenderer.invoke('image:read-temp', payload),
+  batchStatTempImages: (payload: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('image:batch-stat-temp', payload),
   getImageBitDepth: (payload: unknown): Promise<unknown> =>
     ipcRenderer.invoke('image:bit-depth', payload),
   cleanImageBorder: (payload: unknown): Promise<unknown> =>

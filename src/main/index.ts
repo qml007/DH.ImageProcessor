@@ -2267,6 +2267,32 @@ app.whenReady().then(async () => {
     }
   })
 
+  /**
+   * 批量查询临时文件大小。返回 { path: size } 映射。
+   * 路径无效 / 文件不存在的条目不包含在返回对象里（前端 fallback 到原始大小）。
+   */
+  ipcMain.handle(
+    'image:batch-stat-temp',
+    async (_event, payload: { paths: string[] }): Promise<Record<string, number>> => {
+      const result: Record<string, number> = {}
+
+      await Promise.all(
+        (payload.paths ?? []).map(async (relPath) => {
+          try {
+            const filePath = await resolveTempPath(relPath)
+            if (!filePath) return
+            const info = await stat(filePath)
+            if (info.isFile()) result[relPath] = info.size
+          } catch {
+            // 单条失败不影响其他
+          }
+        })
+      )
+
+      return result
+    }
+  )
+
   // Remove temp files that fell out of an image's history (undo/redo truncation)
   ipcMain.handle('image:delete-temp', async (_event, payload: { paths: string[] }) => {
     let removed = 0

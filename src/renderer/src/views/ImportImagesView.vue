@@ -105,9 +105,43 @@ watch(
         await imageStore.ensureImageData(item.id)
       }
     }
+    await refreshCurrentSizes()
   },
   { immediate: true }
 )
+
+// 每张图片"当前处理版本"的文件大小（来自临时文件 stat）。
+// 没有 tempPath 的图片 fallback 到原始 file size。
+const currentSizeMap = ref<Record<string, number>>({})
+
+const refreshCurrentSizes = async (): Promise<void> => {
+  const paths = images.value
+    .map((item) => item.tempPath?.trim())
+    .filter((p): p is string => !!p)
+
+  if (!paths.length) {
+    currentSizeMap.value = {}
+    return
+  }
+
+  try {
+    const result = (await window.api.batchStatTempImages({ paths })) as Record<
+      string,
+      number
+    >
+    currentSizeMap.value = result ?? {}
+  } catch (error) {
+    console.error('Failed to stat temp images:', error)
+    currentSizeMap.value = {}
+  }
+}
+
+const currentSize = (item: { size: number; tempPath?: string }): number => {
+  if (item.tempPath) {
+    return currentSizeMap.value[item.tempPath] ?? item.size
+  }
+  return item.size
+}
 
 const creatingArchive = ref(false)
 const newArchiveName = ref('')
@@ -160,7 +194,7 @@ const exportTargets = computed(() =>
   archives.value.filter((item) => imageStore.countOf(item.id) > 0)
 )
 
-const totalSize = computed(() => images.value.reduce((sum, item) => sum + item.size, 0))
+const totalSize = computed(() => images.value.reduce((sum, item) => sum + currentSize(item), 0))
 
 function sanitizeFileName(name: string): string {
   const cleaned = Array.from(name)
@@ -1442,7 +1476,7 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
             <div class="thumb-meta">
               <p class="thumb-name" :title="item.name">{{ item.name }}</p>
               <div class="thumb-foot">
-                <span>{{ item.ext.toUpperCase() }} · {{ formatSize(item.size) }}</span>
+                <span>{{ item.ext.toUpperCase() }} · {{ formatSize(currentSize(item)) }}</span>
                 <button class="link-btn danger" type="button" @click.stop="removeImage(item)">
                   移除
                 </button>
@@ -1482,7 +1516,7 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
                 </td>
                 <td class="col-name">{{ item.name }}</td>
                 <td>{{ item.ext.toUpperCase() }}</td>
-                <td>{{ formatSize(item.size) }}</td>
+                <td>{{ formatSize(currentSize(item)) }}</td>
                 <td class="col-path" :title="item.path">{{ item.path }}</td>
                 <td class="col-actions">
                   <button class="link-btn" type="button" @click.stop="editImage(item)">编辑</button>

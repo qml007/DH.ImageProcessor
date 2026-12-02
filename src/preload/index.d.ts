@@ -1069,6 +1069,9 @@ export interface RendererApi {
   setDefaultBgColor: (payload: SetDefaultBgColorPayload) => Promise<SetDefaultBgColorResult>
   saveTempImage: (payload: SaveTempImagePayload) => Promise<SaveTempImageResult>
   readTempImage: (payload: ReadTempImagePayload) => Promise<ReadTempImageResult>
+  batchStatTempImages: (
+    payload: { paths: string[] }
+  ) => Promise<Record<string, number>>
   getImageBitDepth: (payload: ImageBitDepthPayload) => Promise<ImageBitDepthResult>
   cleanImageBorder: (payload: CleanImageBorderPayload) => Promise<CleanImageBorderResult>
   listSystemFonts: (payload?: { refresh?: boolean }) => Promise<SystemFontListResult>
