@@ -406,9 +406,8 @@ const openPageNumber = (): void => {
   pageNumberAnchor.value = { ...PAGE_NUMBER_DEFAULT_ANCHOR }
   pageNumberCardOpen.value = true
 
-  if (!pageNumberSettings.text) {
-    pageNumberSettings.text = String(Math.max(1, currentIndex.value + 1))
-  }
+  // 默认页码为当前图像在档案中的位置（从 1 开始），每次打开都更新
+  pageNumberSettings.text = String(Math.max(1, currentIndex.value + 1))
 
   void loadSystemFonts()
 }
