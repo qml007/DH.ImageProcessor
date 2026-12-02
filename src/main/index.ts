@@ -86,9 +86,9 @@ import {
 const ASSET_SCHEME = 'app-asset'
 const ASSET_HOST = 'local'
 
-const IS_TEST_VERSION = true // 是否为测试版本
-const TEST_VALID_TO = '2027-07-01' // 测试版本有效期至
-const NEED_VERIFY_LICENSE = true // 重要！！！是否需要验证授权
+const NEED_VERIFY_LICENSE = true // 重要！！！是否需要验证授权，若为 false，则不验证授权，直接启动
+const IS_TEST_VERSION = true // 是否为测试版
+const TEST_VALID_TO = '2026-12-02' // 测试版本有效期至
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -518,11 +518,11 @@ function createLicenseWindow(): BrowserWindow {
   win.setMenuBarVisibility(false)
   win.loadFile(activateHtmlPath())
 
-  // 开发模式自动开 DevTools，方便排查激活窗口问题
+  /*   // 开发模式自动开 DevTools，方便排查激活窗口问题
   if (is.dev) {
     win.webContents.openDevTools({ mode: 'detach' })
   }
-
+ */
   return win
 }
 
@@ -538,7 +538,10 @@ function waitForLicenseActivation(initialError: string): Promise<boolean> {
     const finish = (result: boolean): void => {
       if (settled) return
       settled = true
-      win.close()
+      // 窗口可能已经关闭（例如用户点了右上角 X 触发 closed 后回调进来）
+      if (!win.isDestroyed()) {
+        win.close()
+      }
       resolvePromise(result)
     }
 
@@ -605,14 +608,6 @@ function createWindow(): void {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(async () => {
-  if (IS_TEST_VERSION) {
-    // 是测试版，有效期至 TEST_VALID_TO
-    if (new Date().getTime() > new Date(TEST_VALID_TO).getTime()) {
-      dialog.showErrorBox('测试版已过期', '请使用正式版')
-      app.quit()
-      return
-    }
-  }
 
   // ---------- 激活窗口使用的 4 个授权 IPC（必须在 verifyLicense 之前注册） ----------
 
@@ -637,7 +632,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('license:pick', async () => {
     const result = await dialog.showOpenDialog({
       title: '选择授权证书文件',
-      filters: [{ name: '授权证书', extensions: ['json'] }],
+      filters: [{ name: '授权证书', extensions: ['json', 'license', 'lic', 'txt'] }],
       properties: ['openFile']
     })
     if (result.canceled || result.filePaths.length === 0) {
@@ -684,17 +679,33 @@ app.whenReady().then(async () => {
     // ---------- 授权验证（最高优先级，失败则弹出激活窗口让用户安装证书） ----------
     let licenseResult = await verifyLicense()
     if (!licenseResult.ok) {
-      const activated = await waitForLicenseActivation(licenseResult.message)
-      if (!activated) {
-        app.quit()
-        return
+      let needActive = true
+      if (IS_TEST_VERSION) {
+        // 是测试版，有效期至 TEST_VALID_TO
+        if (new Date().getTime() > new Date(TEST_VALID_TO + ' 23:59:59').getTime()) {
+          dialog.showErrorBox('测试已过期', '请注册证书')
+          needActive = true
+          // app.quit()
+          // return
+        } else {
+          needActive = false
+        }
       }
-      // 重新跑一次验证（install handler 内部其实已经验过，这里双保险）
-      licenseResult = await verifyLicense()
-      if (!licenseResult.ok) {
-        dialog.showErrorBox('授权仍然无效', licenseResult.message)
-        app.quit()
-        return
+
+      if (needActive) {
+        // 需要激活
+        const activated = await waitForLicenseActivation(licenseResult.message)
+        if (!activated) {
+          app.quit()
+          return
+        }
+        // 重新跑一次验证（install handler 内部其实已经验过，这里双保险）
+        licenseResult = await verifyLicense()
+        if (!licenseResult.ok) {
+          dialog.showErrorBox('授权仍然无效', licenseResult.message)
+          app.quit()
+          return
+        }
       }
     }
   }

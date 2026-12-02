@@ -85,6 +85,7 @@ async function readLicenseFile(): Promise<LicenseFileReadResult> {
   // 1) 读文件
   try {
     raw = await readFile(path, 'utf8')
+    raw = raw.replace(/^\uFEFF/, '').trim() // 移除 BOM 头（如果存在）
   } catch (error) {
     const err = error as NodeJS.ErrnoException
     if (err?.code === 'ENOENT') {
