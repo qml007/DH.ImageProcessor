@@ -126,10 +126,14 @@ const shiftAnchorId = ref<string | null>(null)
 const exporting = ref(false)
 const excelExporting = ref(false)
 
+type ExportRangeMode = 'all' | 'current' | 'range'
+
 const exportOptions = reactive({
   visible: false,
   doubleLayer: true,
-  dir: ''
+  dir: '',
+  rangeMode: 'all' as ExportRangeMode,
+  rangeText: ''
 })
 
 const exportState = reactive({
@@ -537,6 +541,8 @@ const openExportOptions = (): void => {
 
   exportOptions.doubleLayer = true
   exportOptions.dir = ''
+  exportOptions.rangeMode = 'all'
+  exportOptions.rangeText = ''
   exportOptions.visible = true
 }
 
@@ -558,6 +564,75 @@ const pickExportFolder = async (): Promise<void> => {
   }
 }
 
+const resolveExportTargets = (): Archive[] => {
+  const all = exportTargets.value
+  if (exportOptions.rangeMode === 'all') return all
+  if (exportOptions.rangeMode === 'current') {
+    if (!activeArchiveId.value) return []
+    return all.filter((item) => item.id === activeArchiveId.value)
+  }
+
+  // range 模式：解析用户输入的档案名称
+  // 支持：002-004（范围）、001, 005（离散）、混合：002-004, 007
+  const input = exportOptions.rangeText.trim()
+  if (!input) return []
+
+  const parts = input
+    .split(/[,，\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  if (!parts.length) return []
+
+  // 从字符串中提取数字前缀，失败返回 null
+  const extractLeadingNumber = (str: string): number | null => {
+    const m = str.match(/^\d+/)
+    return m ? Number(m[0]) : null
+  }
+
+  // 解析一个 part，返回匹配判断函数
+  const buildMatcher = (
+    part: string
+  ): ((name: string) => boolean) => {
+    const rangeMatch = part.match(/^(.+?)\s*[-~—]\s*(.+)$/)
+    if (rangeMatch) {
+      const startNum = extractLeadingNumber(rangeMatch[1])
+      const endNum = extractLeadingNumber(rangeMatch[2])
+      if (startNum !== null && endNum !== null) {
+        const lo = Math.min(startNum, endNum)
+        const hi = Math.max(startNum, endNum)
+        return (name: string) => {
+          const num = extractLeadingNumber(name)
+          return num !== null && num >= lo && num <= hi
+        }
+      }
+      // 起止非数字，退化为前缀比较
+      const lo = rangeMatch[1].trim()
+      const hi = rangeMatch[2].trim()
+      return (name: string) => name.localeCompare(lo) >= 0 && name.localeCompare(hi) <= 0
+    }
+
+    // 离散值：精确匹配 或 包含匹配
+    return (name: string) => name === part || name.includes(part)
+  }
+
+  const matchers = parts.map(buildMatcher)
+
+  const result: Archive[] = []
+  const seen = new Set<string>()
+
+  for (const item of all) {
+    if (seen.has(item.id)) continue
+    const name = item.name.trim()
+    if (matchers.some((match) => match(name))) {
+      result.push(item)
+      seen.add(item.id)
+    }
+  }
+
+  return result
+}
+
 const startExport = async (): Promise<void> => {
   if (exporting.value) return
 
@@ -566,17 +641,29 @@ const startExport = async (): Promise<void> => {
     return
   }
 
+  const targets = resolveExportTargets()
+  if (!targets.length) {
+    if (exportOptions.rangeMode === 'current') {
+      flashMessage('当前档案没有图像，无法导出')
+    } else if (exportOptions.rangeMode === 'range') {
+      flashMessage('没有匹配到任何档案，请检查范围输入')
+    } else {
+      flashMessage('没有可导出的档案')
+    }
+    return
+  }
+
   const dir = exportOptions.dir
   const doubleLayer = exportOptions.doubleLayer
   exportOptions.visible = false
-  await exportPdf(dir, doubleLayer)
+  await exportPdf(dir, doubleLayer, targets)
 }
 
-const exportPdf = async (dir: string, doubleLayer: boolean): Promise<void> => {
+const exportPdf = async (dir: string, doubleLayer: boolean, targets?: Archive[]): Promise<void> => {
   if (exporting.value) return
 
-  const targets = exportTargets.value
-  if (!targets.length) {
+  const resolvedTargets = targets ?? exportTargets.value
+  if (!resolvedTargets.length) {
     flashMessage('没有可导出的档案，请先把图像移到「默认档案」之外的档案中')
     return
   }
@@ -585,9 +672,9 @@ const exportPdf = async (dir: string, doubleLayer: boolean): Promise<void> => {
   Object.assign(exportState, {
     visible: true,
     finished: false,
-    total: targets.length,
+    total: resolvedTargets.length,
     done: 0,
-    remaining: targets.length,
+    remaining: resolvedTargets.length,
     current: '',
     images: 0,
     failed: 0,
@@ -601,7 +688,7 @@ const exportPdf = async (dir: string, doubleLayer: boolean): Promise<void> => {
     const archives: PdfExportArchive[] = []
     const preStr = imageStore.arcNamePreStr ?? ''
 
-    for (const item of targets) {
+    for (const item of resolvedTargets) {
       const prepared = await prepareArchiveImages(item.id)
       const archive: PdfExportArchive = {
         name: item.name,
@@ -1418,19 +1505,44 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
           <span class="export-field-label">PDF 类型</span>
           <div class="export-radios">
             <label class="export-radio">
-              <input v-model="exportOptions.doubleLayer" type="radio" :value="false" />
+              <input v-model="exportOptions.doubleLayer" type="radio" :value="true" />
               <span>
                 单层 PDF
                 <em>导出时不做 OCR，仅生成图像 PDF</em>
               </span>
             </label>
             <label class="export-radio">
-              <input v-model="exportOptions.doubleLayer" type="radio" :value="true" />
+              <input v-model="exportOptions.doubleLayer" type="radio" :value="false" />
               <span>
                 双层 PDF
                 <em>导出时先 OCR，生成可检索、可复制的双层 PDF</em>
               </span>
             </label>
+          </div>
+        </div>
+
+        <div class="export-field">
+          <span class="export-field-label">导出范围</span>
+          <div class="export-range-options">
+            <label class="export-range-option">
+              <input v-model="exportOptions.rangeMode" type="radio" value="all" />
+              <span>全部</span>
+            </label>
+            <label class="export-range-option">
+              <input v-model="exportOptions.rangeMode" type="radio" value="current" />
+              <span>当前档案</span>
+            </label>
+            <label class="export-range-option">
+              <input v-model="exportOptions.rangeMode" type="radio" value="range" />
+              <span>范围</span>
+            </label>
+            <input
+              v-if="exportOptions.rangeMode === 'range'"
+              v-model="exportOptions.rangeText"
+              class="export-range-input"
+              type="text"
+              placeholder="输入档案名称，用逗号分隔，例如：0001,0003,0005-0010"
+            />
           </div>
         </div>
 
@@ -2044,6 +2156,42 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
   font-size: 11px;
   font-style: normal;
   color: var(--color-text-3);
+}
+
+.export-range-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+}
+
+.export-range-option {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--color-text-1);
+  cursor: pointer;
+}
+
+.export-range-option input {
+  accent-color: var(--color-primary);
+}
+
+.export-range-input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  font-size: 12px;
+  color: var(--color-text-1);
+  outline: none;
+}
+
+.export-range-input:focus {
+  border-color: var(--color-primary);
 }
 
 .export-folder {
