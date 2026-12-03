@@ -20,6 +20,7 @@ Ml05OviH1SGTu9P8ro9CS7ibhKOh9JCJnhKLbNukwvAgYTpLlb0d++lEi3uItw5a
 
 export const EXPECTED_APP_CODE = 'DH.ImageProcessor'
 const LICENSE_FILE_NAME = 'license.json'
+const LICENSE_FILE_EXTENSIONS = ['.json', '.license', '.lic']
 
 interface LicenseFileV2 {
   /** 签名内容的 base64 编码（即签发端做 RSA-SHA256 的那段原始字节的 base64 表示） */
@@ -264,14 +265,15 @@ export function getLicensePath(): string {
 /**
  * 把用户选中的 license 文件复制到 userData 下并重新验证。
  * 会做后缀校验、大小限制、路径安全检查，再调用 verifyLicense() 验签和字段。
+ * 安全策略：先对源文件内容做验证，通过后再覆盖正式路径——避免验证失败时破坏原 license。
  */
 export async function installLicenseFile(sourcePath: string): Promise<VerificationResult> {
   resetLicenseCache()
 
   // 1) 路径安全：resolve 后再取后缀
   const resolved = resolve(sourcePath)
-  if (extname(resolved).toLowerCase() !== '.json') {
-    return { ok: false, message: '授权文件必须是 .json 格式' }
+  if (!LICENSE_FILE_EXTENSIONS.includes(extname(resolved).toLowerCase())) {
+    return { ok: false, message: `授权文件必须是 ${LICENSE_FILE_EXTENSIONS.join('、')} 格式` }
   }
 
   // 2) 大小限制：license.json 正常只有几 KB，超过 100KB 肯定是错的
@@ -287,7 +289,13 @@ export async function installLicenseFile(sourcePath: string): Promise<Verificati
     return { ok: false, message: '无法读取授权文件' }
   }
 
-  // 3) 复制到目标位置
+  // 3) 先直接对源文件做验证（不污染正式路径）
+  const dryRun = await verifyLicenseAtPath(resolved)
+  if (!dryRun.ok) {
+    return dryRun
+  }
+
+  // 4) 验证通过 → 复制到正式路径
   const target = getLicensePath()
   try {
     await copyFile(resolved, target)
@@ -296,6 +304,101 @@ export async function installLicenseFile(sourcePath: string): Promise<Verificati
     return { ok: false, message: '写入授权文件失败' }
   }
 
-  // 4) 重新验证
+  // 5) 重新验证正式文件（双保险 + 刷新 licenseCache）
   return verifyLicense()
+}
+
+/** 在指定路径做完整授权验证（读文件 → 验签 → 字段校验），不缓存结果 */
+async function verifyLicenseAtPath(path: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  let raw: string
+  try {
+    raw = await readFile(path, 'utf8')
+  } catch (error) {
+    return { ok: false, message: `无法读取授权文件：${(error as Error).message}` }
+  }
+
+  let data: unknown
+  try {
+    raw = raw.replace(/^\uFEFF/, '').trim() // 移除 BOM 头（如果存在）
+    data = JSON.parse(raw)
+  } catch (error) {
+    return { ok: false, message: `授权文件 JSON 格式错误：${(error as Error).message}` }
+  }
+
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { ok: false, message: '授权文件结构不完整（最外层应为对象）' }
+  }
+  const lf = data as Partial<LicenseFileV2>
+  if (typeof lf.Content !== 'string' || lf.Content.length === 0) {
+    return { ok: false, message: '授权文件缺少 Content 字段（签名内容）' }
+  }
+  if (typeof lf.Signature !== 'string' || lf.Signature.length === 0) {
+    return { ok: false, message: '授权文件缺少 Signature 字段（签名值）' }
+  }
+
+  // 解码 Content / Signature
+  let rawContent: Buffer
+  let signatureBuf: Buffer
+  try {
+    rawContent = Buffer.from(lf.Content, 'base64')
+  } catch {
+    return { ok: false, message: 'Content 字段不是合法的 Base64' }
+  }
+  try {
+    signatureBuf = Buffer.from(lf.Signature, 'base64')
+  } catch {
+    return { ok: false, message: 'Signature 字段不是合法的 Base64' }
+  }
+  if (rawContent.length === 0) return { ok: false, message: 'Content 解码后为空' }
+  if (signatureBuf.length === 0) return { ok: false, message: 'Signature 解码后为空' }
+
+  // 验签
+  let sigValid = false
+  try {
+    sigValid = verify('RSA-SHA256', rawContent, PUBLIC_KEY_PEM, signatureBuf)
+  } catch {
+    sigValid = false
+  }
+  if (!sigValid) return { ok: false, message: '授权文件签名校验失败，文件可能被篡改' }
+
+  // 解析签名内容
+  let signedPayload: SignedPayload
+  try {
+    signedPayload = JSON.parse(rawContent.toString('utf8'))
+  } catch (error) {
+    return { ok: false, message: `Content 解码后不是合法 JSON：${(error as Error).message}` }
+  }
+
+  // 字段校验
+  if (typeof signedPayload.appCode !== 'string') return { ok: false, message: '授权文件缺少 appCode 字段' }
+  if (typeof signedPayload.machineCode !== 'string') return { ok: false, message: '授权文件缺少 machineCode 字段' }
+  if (typeof signedPayload.issuedAt !== 'string') return { ok: false, message: '授权文件缺少 issuedAt 字段' }
+  if (typeof signedPayload.expireAt !== 'string') return { ok: false, message: '授权文件缺少 expireAt 字段' }
+  if (typeof signedPayload.customer !== 'string' || signedPayload.customer.length === 0) {
+    return { ok: false, message: '授权文件缺少 customer 字段' }
+  }
+
+  if (signedPayload.appCode.toLowerCase() !== EXPECTED_APP_CODE.toLowerCase()) {
+    return { ok: false, message: '授权文件不适用于当前程序' }
+  }
+
+  let currentCode = ''
+  try {
+    currentCode = await getMachineCode()
+  } catch {
+    return { ok: false, message: '无法读取当前机器识别码' }
+  }
+  if (signedPayload.machineCode.toLowerCase() !== currentCode.toLowerCase()) {
+    return { ok: false, message: '当前机器未获得该授权文件的使用权限' }
+  }
+
+  const issuedTs = parseYmd(signedPayload.issuedAt)
+  const expireTs = parseYmd(signedPayload.expireAt)
+  const today = todayMidnight()
+  if (Number.isNaN(issuedTs)) return { ok: false, message: '授权文件的 issuedAt 日期格式无效' }
+  if (Number.isNaN(expireTs)) return { ok: false, message: '授权文件的 expireAt 日期格式无效' }
+  if (issuedTs > today) return { ok: false, message: '授权文件尚未生效（issuedAt 晚于当前日期）' }
+  if (expireTs < today) return { ok: false, message: `授权文件已过期（到期日期 ${signedPayload.expireAt}）` }
+
+  return { ok: true }
 }

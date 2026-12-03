@@ -461,7 +461,7 @@ const detectSkewAngle = (analysis: SkewAnalysis): number => {
 const rotateByAngle = (
   image: HTMLImageElement,
   angleDeg: number,
-  transparent: boolean,
+  _transparent: boolean,
   bgColor = '#ffffff'
 ): string => {
   const width = image.naturalWidth

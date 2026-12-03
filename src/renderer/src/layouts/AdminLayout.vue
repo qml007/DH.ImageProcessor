@@ -9,7 +9,7 @@ import {
 } from 'vue-router'
 import { consumeTabReplace } from '../utils/tabs'
 import { imageStore } from '../stores/imageStore'
-import type { LicenseResult } from '../../../preload/index.d'
+import type { LicenseResult, LicenseInfoResult } from '../../../preload/index.d'
 
 interface MenuItem {
   path: string
@@ -37,6 +37,70 @@ onMounted(async () => {
     // 授权已在主进程验证失败就退出了，这里一般不会跑到
   }
 })
+
+// ---------- 更新授权对话框 ----------
+const showLicenseDialog = ref(false)
+const licenseInfo = ref<LicenseInfoResult | null>(null)
+const selectedLicensePath = ref('')
+const selectedLicenseName = ref('')
+const installing = ref(false)
+const installMessage = ref('')
+const installOk = ref(false)
+
+watch(showLicenseDialog, async (val) => {
+  if (!val) return
+  installMessage.value = ''
+  selectedLicensePath.value = ''
+  selectedLicenseName.value = ''
+  try {
+    licenseInfo.value = (await window.api.getLicenseInfo()) as LicenseInfoResult
+  } catch {
+    licenseInfo.value = null
+  }
+})
+
+async function pickLicense() {
+  try {
+    const result = await window.api.pickLicenseFile()
+    if ((result as { canceled: boolean }).canceled) return
+    const r = result as { path?: string; name?: string }
+    selectedLicensePath.value = r.path ?? ''
+    selectedLicenseName.value = r.name ?? ''
+    installMessage.value = ''
+  } catch {
+    installMessage.value = '选择文件失败'
+    installOk.value = false
+  }
+}
+
+async function installNewLicense() {
+  if (!selectedLicensePath.value) return
+  installing.value = true
+  installMessage.value = ''
+  try {
+    const result = (await window.api.installLicense(selectedLicensePath.value)) as {
+      ok: boolean
+      message?: string
+      customer?: string
+      expireAt?: string
+    }
+    if (result.ok) {
+      installOk.value = true
+      installMessage.value = `安装成功！授权用户：${result.customer ?? '--'}，到期：${result.expireAt ?? '--'}`
+      // 刷新当前界面的授权信息（主进程已经重新验过 license 了）
+      const fresh = (await window.api.getLicense()) as LicenseResult
+      if (fresh.ok) license.value = fresh
+    } else {
+      installOk.value = false
+      installMessage.value = result.message ?? '验证失败'
+    }
+  } catch (error) {
+    installOk.value = false
+    installMessage.value = `安装异常：${(error as Error).message ?? error}`
+  } finally {
+    installing.value = false
+  }
+}
 
 const menuGroups: MenuGroup[] = [
   {
@@ -378,22 +442,79 @@ const handleSearch = (): void => {
             <span class="badge-dot"></span>
           </button>
 
-          <div class="user-chip" v-if="license">
-            <span class="avatar customer-avatar">{{ license.customer?.slice(0, 1) ?? '授' }}</span>
+          <div class="user-chip clickable" @click="showLicenseDialog = true" :title="'点击查看/更新授权'">
+            <span class="avatar customer-avatar">{{ license?.customer?.slice(0, 1) ?? '授' }}</span>
             <div class="user-info">
-              <strong class="customer-name">{{ license.customer ?? '授权用户' }}</strong>
-              <span class="license-sub">授权到期 · {{ license.expireAt ?? '--' }}</span>
-            </div>
-          </div>
-          <div class="user-chip" v-else>
-            <span class="avatar">授</span>
-            <div class="user-info">
-              <strong>未授权</strong>
-              <span>--</span>
+              <strong class="customer-name">{{ license?.customer ?? '未授权' }}</strong>
+              <span class="license-sub" v-if="license">授权到期 · {{ license.expireAt ?? '--' }}</span>
+              <span class="license-sub" v-else>点击激活授权</span>
             </div>
           </div>
         </div>
       </header>
+
+      <!-- 更新授权对话框 -->
+      <dialog v-if="showLicenseDialog" class="license-dialog" @click.self="showLicenseDialog = false">
+        <div class="license-dialog__body">
+          <div class="license-dialog__header">
+            <h3>授权信息</h3>
+            <button class="license-dialog__close" @click="showLicenseDialog = false" aria-label="关闭">✕</button>
+          </div>
+
+          <!-- 当前授权信息 -->
+          <section class="license-info">
+            <div class="license-info__row">
+              <span class="license-info__label">授权用户</span>
+              <span class="license-info__value">{{ license?.customer ?? '--' }}</span>
+            </div>
+            <div class="license-info__row">
+              <span class="license-info__label">App Code</span>
+              <span class="license-info__value mono">{{ licenseInfo?.appCode ?? '--' }}</span>
+            </div>
+            <div class="license-info__row">
+              <span class="license-info__label">机器识别码</span>
+              <span class="license-info__value mono">{{ licenseInfo?.machineCode ?? '--' }}</span>
+            </div>
+            <div class="license-info__row">
+              <span class="license-info__label">发证日期</span>
+              <span class="license-info__value">{{ license?.issuedAt ?? '--' }}</span>
+            </div>
+            <div class="license-info__row">
+              <span class="license-info__label">有效日期</span>
+              <span class="license-info__value">{{ license?.expireAt ?? '--' }}</span>
+            </div>
+          </section>
+
+          <!-- 分隔线 -->
+          <hr class="license-dialog__divider" />
+
+          <!-- 导入新证书 -->
+          <section class="license-update">
+            <h4>更新授权证书</h4>
+            <div class="license-update__file">
+              <input
+                class="license-update__input"
+                type="text"
+                :value="selectedLicenseName"
+                placeholder="尚未选择证书文件"
+                readonly
+              />
+              <button class="license-update__browse" type="button" :disabled="installing" @click="pickLicense">浏览...</button>
+            </div>
+            <button
+              class="license-update__install"
+              type="button"
+              :disabled="!selectedLicensePath || installing"
+              @click="installNewLicense"
+            >
+              {{ installing ? '验证中...' : '验证并安装证书' }}
+            </button>
+            <div v-if="installMessage" class="license-update__msg" :class="{ ok: installOk, err: !installOk }">
+              {{ installMessage }}
+            </div>
+          </section>
+        </div>
+      </dialog>
 
       <div ref="tabBarRef" class="tabbar">
         <div
@@ -742,6 +863,188 @@ const handleSearch = (): void => {
 .user-info span {
   font-size: 11px;
   color: var(--color-text-3);
+}
+
+.user-chip.clickable {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.user-chip.clickable:hover {
+  background-color: rgba(59, 130, 246, 0.08);
+  border-radius: 6px;
+}
+.user-chip.clickable:active {
+  background-color: rgba(59, 130, 246, 0.14);
+}
+
+/* ---------- 更新授权对话框 ---------- */
+.license-dialog {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-1);
+}
+.license-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+.license-dialog__body {
+  width: 480px;
+  max-width: 92vw;
+  max-height: 90vh;
+  background: var(--color-bg-1, #ffffff);
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+  padding: 24px 28px 22px;
+  overflow-y: auto;
+}
+.license-dialog__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+.license-dialog__header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.license-dialog__close {
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  color: var(--color-text-3);
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.license-dialog__close:hover {
+  background: var(--color-bg-2, #f3f4f6);
+  color: var(--color-text-1);
+}
+.license-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.license-info__row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+}
+.license-info__label {
+  flex-shrink: 0;
+  width: 88px;
+  color: var(--color-text-3);
+}
+.license-info__value {
+  flex: 1;
+  color: var(--color-text-1);
+  word-break: break-all;
+}
+.license-info__value.mono {
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 12px;
+}
+.license-dialog__divider {
+  border: none;
+  border-top: 1px solid var(--color-border);
+  margin: 18px 0 14px;
+}
+.license-update h4 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.license-update__file {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.license-update__input {
+  flex: 1;
+  padding: 7px 10px;
+  font-size: 13px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-2, #f9fafb);
+  color: var(--color-text-2);
+  outline: none;
+}
+.license-update__input:focus {
+  border-color: #3b82f6;
+}
+.license-update__browse {
+  padding: 7px 14px;
+  font-size: 13px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-2, #f3f4f6);
+  color: var(--color-text-1);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.license-update__browse:hover:not(:disabled) {
+  background: var(--color-bg-3, #e5e7eb);
+}
+.license-update__browse:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.license-update__install {
+  width: 100%;
+  padding: 9px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  border: none;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #3b82f6, #6366f1);
+  color: #fff;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.license-update__install:hover:not(:disabled) {
+  opacity: 0.92;
+}
+.license-update__install:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.license-update__msg {
+  margin-top: 10px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  border-radius: 6px;
+  line-height: 1.5;
+}
+.license-update__msg.ok {
+  background: rgba(34, 197, 94, 0.1);
+  color: #166534;
+  border: 1px solid rgba(34, 197, 94, 0.25);
+}
+.license-update__msg.err {
+  background: rgba(239, 68, 68, 0.08);
+  color: #991b1b;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+@media (prefers-color-scheme: dark) {
+  .license-update__msg.ok {
+    background: rgba(34, 197, 94, 0.15);
+    color: #86efac;
+  }
+  .license-update__msg.err {
+    background: rgba(239, 68, 68, 0.15);
+    color: #fca5a5;
+  }
 }
 
 .tabbar {
