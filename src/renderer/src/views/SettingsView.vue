@@ -3,8 +3,8 @@ import { onMounted, reactive, ref } from 'vue'
 import Versions from '../components/Versions.vue'
 
 const settings = reactive({
-  appName: 'Electron 后台管理系统',
-  description: '基于 Electron + Vue 3 + TypeScript 构建的桌面端管理平台。'
+  appName: '德鸿图像处理工具',
+  description: '基于 Electron + Vue 3 + TypeScript 构建的桌面端图像处理工具。'
 })
 
 const savedMessage = ref('')
@@ -201,7 +201,7 @@ const testIpc = (): void => {
 
       <section class="card temp-card">
         <div class="card-header">
-          <h3 class="card-title">临时文件夹</h3>
+          <h3 class="card-title">存储文件夹</h3>
           <span v-if="tempDirMessage" class="tag tag-success">{{ tempDirMessage }}</span>
         </div>
         <div class="card-body">
