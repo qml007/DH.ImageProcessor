@@ -2,10 +2,6 @@ appId: com.DH.ImageProcessor
 productName: DH-ImageProcessor
 # 版权信息，显示在安装包属性里
 copyright: Copyright © 2026 广东德鸿档案科技有限公司
-# 厂商名，Windows 安装包属性里显示
-author:
-  name: 广东德鸿档案科技有限公司
-  email: support@DeHongArchives.com
 directories:
   buildResources: build
 files:

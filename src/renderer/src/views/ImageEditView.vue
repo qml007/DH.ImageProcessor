@@ -1386,6 +1386,9 @@ const HOTKEY_SCOPE = 'image-edit'
 
 const hotkeysActive = ref(false)
 
+/** 图片信息面板是否展开（默认折叠） */
+const imageInfoExpanded = ref(false)
+
 /** 该按钮已配置的快捷键（未配置返回空字符串，tooltip 中不显示） */
 const hotkeyTip = (actionKey: string): string =>
   formatAccelerator(hotkeyStore.bindingsOf(IMG_PROC_CATEGORY)[actionKey])
@@ -2581,12 +2584,33 @@ const handleAction = (action: EditAction): void => {
       </section>
 
       <aside class="card side-panel">
-        <div class="card-header">
-          <h3 class="card-title">图片信息</h3>
+        <div class="card-header" style="display: flex; align-items: center; justify-content: space-between;">
+          <h3 class="card-title" style="margin: 0;">图片信息</h3>
+          <button
+            type="button"
+            class="btn-icon"
+            :title="imageInfoExpanded ? '收起图片信息' : '展开图片信息'"
+            aria-label="折叠/展开图片信息"
+            @click="imageInfoExpanded = !imageInfoExpanded"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              :style="{ transition: 'transform 0.2s ease', transform: imageInfoExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
         </div>
 
         <div class="card-body">
-          <ul class="meta-list">
+          <ul class="meta-list" v-show="imageInfoExpanded">
             <li>
               <span>文件名</span>
               <strong :title="image.name">{{ image.name }}</strong>

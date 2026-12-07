@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "description": "德鸿图像加工系统",
   "main": "./out/main/index.js",
-  "author": "kevin@dehongarchive.com",
+  "author": {
+    "name": "广东德鸿档案科技有限公司",
+    "email": "support@DeHongArchives.com"
+  },  
   "homepage": "https://electron-vite.org",
   "scripts": {
     "format": "prettier --write .",
