@@ -28,6 +28,10 @@ const router = useRouter()
 
 const keyword = ref('')
 const license = ref<LicenseResult | null>(null)
+const isCollapsed = ref(false)
+const toggleSidebar = (): void => {
+  isCollapsed.value = !isCollapsed.value
+}
 
 onMounted(async () => {
   try {
@@ -59,7 +63,7 @@ watch(showLicenseDialog, async (val) => {
   }
 })
 
-async function pickLicense() {
+async function pickLicense(): Promise<void> {
   try {
     const result = await window.api.pickLicenseFile()
     if ((result as { canceled: boolean }).canceled) return
@@ -73,7 +77,7 @@ async function pickLicense() {
   }
 }
 
-async function installNewLicense() {
+async function installNewLicense(): Promise<void> {
   if (!selectedLicensePath.value) return
   installing.value = true
   installMessage.value = ''
@@ -332,13 +336,32 @@ const handleSearch = (): void => {
 
 <template>
   <div class="layout">
-    <aside class="sidebar">
+    <aside class="sidebar" :class="{ collapsed: isCollapsed }">
       <div class="brand">
         <img class="brand-logo" src="../assets/dh.png" alt="logo" />
         <div class="brand-text">
           <strong>德鸿图像处理系统</strong>
           <span>DH.ImageProcessor</span>
         </div>
+        <button
+          class="collapse-btn"
+          type="button"
+          :title="isCollapsed ? '展开菜单' : '折叠菜单'"
+          @click="toggleSidebar"
+        >
+          <svg
+            class="collapse-icon"
+            :class="{ 'is-collapsed': isCollapsed }"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
       </div>
 
       <nav class="nav">
@@ -350,6 +373,7 @@ const handleSearch = (): void => {
             :to="item.path"
             class="nav-item"
             :class="{ active: isActive(item.path) }"
+            :title="isCollapsed ? item.label : undefined"
           >
             <svg
               class="nav-icon"
@@ -375,6 +399,7 @@ const handleSearch = (): void => {
           :to="item.path"
           class="nav-item"
           :class="{ active: isActive(item.path) }"
+          :title="isCollapsed ? item.label : undefined"
         >
           <svg
             class="nav-icon"
@@ -393,7 +418,7 @@ const handleSearch = (): void => {
 
       <div class="sidebar-footer">
         <span class="status-dot"></span>
-        <span>系统运行正常</span>
+        <span class="footer-text">系统运行正常</span>
       </div>
     </aside>
 
@@ -570,6 +595,12 @@ const handleSearch = (): void => {
   flex-shrink: 0;
   background-color: var(--color-sidebar);
   color: var(--color-sidebar-text);
+  transition: width 0.25s ease;
+  overflow: hidden;
+}
+
+.sidebar.collapsed {
+  width: 64px;
 }
 
 .brand {
@@ -577,8 +608,57 @@ const handleSearch = (): void => {
   align-items: center;
   gap: 10px;
   height: 60px;
-  padding: 0 18px;
+  padding: 0 14px 0 18px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  position: relative;
+}
+
+.sidebar.collapsed .brand {
+  padding: 0 10px;
+  justify-content: center;
+  gap: 0;
+}
+
+.collapse-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  /* background-color: rgba(255, 255, 255, 0.08); */
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.collapse-btn:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.collapse-icon {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.25s ease;
+}
+
+.collapse-icon.is-collapsed {
+  transform: rotate(180deg);
+}
+
+.sidebar.collapsed .collapse-btn {
+  position: static;
+  transform: none;
+  margin-left: 6px;
+  /* background-color: rgba(255, 255, 255, 0.08); */
 }
 
 .brand-logo {
@@ -686,6 +766,35 @@ const handleSearch = (): void => {
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   font-size: 12px;
   color: rgba(255, 255, 255, 0.4);
+  transition: padding 0.25s ease;
+}
+
+/* ---------- 折叠态样式 ---------- */
+.sidebar.collapsed .brand-text,
+.sidebar.collapsed .nav-group-title,
+.sidebar.collapsed .nav-label,
+.sidebar.collapsed .nav-badge,
+.sidebar.collapsed .footer-text {
+  display: none;
+}
+
+.sidebar.collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
+}
+
+.sidebar.collapsed .nav-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.sidebar.collapsed .nav-group + .nav-group {
+  margin-top: 12px;
+}
+
+.sidebar.collapsed .sidebar-footer {
+  justify-content: center;
+  padding: 14px 10px;
 }
 
 .status-dot {

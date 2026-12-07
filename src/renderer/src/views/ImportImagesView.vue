@@ -1185,11 +1185,34 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
           </select>
         </div>
         <div class="view-switch">
-          <button type="button" :class="{ active: viewMode === 'grid' }" @click="viewMode = 'grid'">
-            缩略图
+          <button
+            type="button"
+            class="view-switch-btn"
+            :class="{ active: viewMode === 'grid' }"
+            title="缩略图"
+            aria-label="缩略图"
+            @click="viewMode = 'grid'"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" />
+              <rect x="14" y="3" width="7" height="7" />
+              <rect x="3" y="14" width="7" height="7" />
+              <rect x="14" y="14" width="7" height="7" />
+            </svg>
           </button>
-          <button type="button" :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'">
-            列表
+          <button
+            type="button"
+            class="view-switch-btn"
+            :class="{ active: viewMode === 'list' }"
+            title="列表"
+            aria-label="列表"
+            @click="viewMode = 'list'"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6h18" />
+              <path d="M3 12h18" />
+              <path d="M3 18h18" />
+            </svg>
           </button>
         </div>
         <div class="action-group">
@@ -1848,18 +1871,29 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
   background-color: var(--color-surface);
 }
 
-.view-switch button {
+.view-switch-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
   height: 28px;
-  padding: 0 12px;
   border-radius: 4px;
-  font-size: 12px;
   color: var(--color-text-2);
   transition:
     color 0.18s ease,
     background-color 0.18s ease;
 }
 
-.view-switch button.active {
+.view-switch-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.view-switch-btn:hover {
+  color: var(--color-primary);
+}
+
+.view-switch-btn.active {
   background-color: var(--color-primary);
   color: #fff;
 }
