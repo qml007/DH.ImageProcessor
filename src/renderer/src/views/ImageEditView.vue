@@ -1182,6 +1182,9 @@ const fieldsSaving = ref(false)
 const fieldsMessage = ref('')
 const ocrFieldId = ref('')
 const ocrRecognizing = ref(false)
+// 字段多行编辑：记录当前正在编辑的字段 id 及草稿值
+const editingFieldId = ref('')
+const editingFieldDraft = ref('')
 // 当前已加载字段值对应的档案，以及加载时的数据库快照（用于自动保存差异判断）
 const loadedArcId = ref('')
 const loadedFieldDefs = ref<ArcFieldDef[]>([])
@@ -1255,6 +1258,8 @@ const loadArchiveFields = async (): Promise<void> => {
   }
 
   ocrFieldId.value = ''
+  editingFieldId.value = ''
+  editingFieldDraft.value = ''
   fieldsLoading.value = true
   fieldsMessage.value = ''
   try {
@@ -1321,6 +1326,30 @@ const cancelOcrField = (): void => {
   ocrFieldId.value = ''
   clearSelection()
   fieldsMessage.value = ''
+}
+
+/** 进入某字段的多行编辑模式 */
+const startFieldEdit = (fieldId: string): void => {
+  // 先退出框选模式
+  if (ocrFieldId.value && ocrFieldId.value !== fieldId) {
+    ocrFieldId.value = ''
+  }
+  editingFieldId.value = fieldId
+  editingFieldDraft.value = fieldValues[fieldId] ?? ''
+}
+
+/** 确认多行编辑：写回字段值 */
+const confirmFieldEdit = (): void => {
+  if (!editingFieldId.value) return
+  fieldValues[editingFieldId.value] = editingFieldDraft.value
+  editingFieldId.value = ''
+  editingFieldDraft.value = ''
+}
+
+/** 取消多行编辑：丢弃草稿 */
+const cancelFieldEdit = (): void => {
+  editingFieldId.value = ''
+  editingFieldDraft.value = ''
 }
 
 /** 点击字段后的“框选”按钮：进入/退出该字段的取字模式 */
@@ -2673,43 +2702,78 @@ const handleAction = (action: EditAction): void => {
                   <em v-if="field.isRequired === 1" class="archive-field-required">*</em>
                 </span>
                 <div class="archive-field-control">
-                  <input
-                    v-model="fieldValues[field.id]"
-                    class="input archive-field-input"
-                    type="text"
-                    :title="fieldValues[field.id]"
-                    :placeholder="field.memo || '请输入'"
-                  />
-                  <button
-                    class="archive-field-select"
-                    :class="{ 'is-active': ocrFieldId === field.id }"
-                    type="button"
-                    :disabled="ocrRecognizing || processing"
-                    :title="ocrFieldId === field.id ? '取消框选' : '框选文字填入字段'"
-                    aria-label="框选"
-                    @click.stop="toggleOcrField(field.id)"
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width="16"
-                      height="16"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
+                  <template v-if="editingFieldId === field.id">
+                    <div class="archive-field-edit-wrap">
+                      <textarea
+                        v-model="editingFieldDraft"
+                        class="input archive-field-textarea"
+                        rows="4"
+                        :placeholder="field.memo || '请输入'"
+                        @keydown.ctrl.enter.prevent="confirmFieldEdit"
+                      ></textarea>
+                      <div class="archive-field-edit-actions">
+                        <button class="archive-field-confirm" type="button" @click="confirmFieldEdit">
+                          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4 10-10" /></svg>
+                          确认
+                        </button>
+                        <button class="archive-field-cancel" type="button" @click="cancelFieldEdit">
+                          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12" /><path d="M18 6L6 18" /></svg>
+                          取消
+                        </button>
+                      </div>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <input
+                      v-model="fieldValues[field.id]"
+                      class="input archive-field-input"
+                      type="text"
+                      :title="fieldValues[field.id]"
+                      :placeholder="field.memo || '请输入'"
+                    />
+                    <button
+                      class="archive-field-btn"
+                      type="button"
+                      title="多行编辑"
+                      aria-label="多行编辑"
+                      @click="startFieldEdit(field.id)"
                     >
-                      <rect
-                        x="3.5"
-                        y="3.5"
-                        width="17"
-                        height="17"
-                        rx="2"
-                        stroke-dasharray="3 3"
-                      ></rect>
-                    </svg>
-                  </button>
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 20h9" />
+                        <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                      </svg>
+                    </button>
+                    <button
+                      class="archive-field-select"
+                      :class="{ 'is-active': ocrFieldId === field.id }"
+                      type="button"
+                      :disabled="ocrRecognizing || processing"
+                      :title="ocrFieldId === field.id ? '取消框选' : '框选文字填入字段'"
+                      aria-label="框选"
+                      @click.stop="toggleOcrField(field.id)"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        width="16"
+                        height="16"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="3.5"
+                          y="3.5"
+                          width="17"
+                          height="17"
+                          rx="2"
+                          stroke-dasharray="3 3"
+                        ></rect>
+                      </svg>
+                    </button>
+                  </template>
                 </div>
               </label>
             </div>
@@ -3574,6 +3638,92 @@ const handleAction = (action: EditAction): void => {
 .archive-field-select:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+.archive-field-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-3);
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    background-color 0.18s ease;
+}
+
+.archive-field-btn:hover {
+  color: var(--color-primary);
+  background-color: rgba(37, 99, 235, 0.08);
+}
+
+.archive-field-btn:active {
+  background-color: rgba(37, 99, 235, 0.14);
+}
+
+.archive-field-textarea {
+  width: 100%;
+  resize: vertical;
+  font-size: 13px;
+  line-height: 1.5;
+  min-height: 80px;
+  padding: 8px 10px;
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent;
+}
+
+.archive-field-edit-wrap {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 6px 8px;
+}
+
+.archive-field-edit-actions {
+  display: inline-flex;
+  align-self: flex-end;
+  gap: 0;
+  margin-top: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  overflow: hidden;
+  background-color: transparent;
+}
+
+.archive-field-confirm,
+.archive-field-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  background-color: transparent;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--color-text-3);
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.archive-field-confirm + .archive-field-cancel {
+  border-left: 1px solid var(--color-border);
+}
+
+.archive-field-confirm:hover {
+  color: var(--color-primary);
+  background-color: rgba(37, 99, 235, 0.06);
+}
+
+.archive-field-cancel:hover {
+  color: var(--color-text-1);
+  background-color: var(--color-surface-soft);
 }
 
 .archive-fields-tip {
