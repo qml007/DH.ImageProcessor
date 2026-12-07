@@ -829,6 +829,86 @@ const exportExcel = async (): Promise<void> => {
   }
 }
 
+// ---------- 检查原图 vs 当前图 ----------
+const inspectDialog = reactive({
+  visible: false,
+  loading: false,
+  imageIndex: -1,
+  fileName: '',
+  originalUrl: '',
+  currentUrl: '',
+  hasProcessed: false
+})
+
+const loadInspectImage = async (target: EditableImage): Promise<void> => {
+  inspectDialog.loading = true
+  inspectDialog.fileName = target.name
+  inspectDialog.originalUrl = ''
+  inspectDialog.currentUrl = ''
+  inspectDialog.hasProcessed = target.historyIndex > 0
+
+  try {
+    // 左侧：原图（history[0] 或 source path）
+    const firstHistory = target.history[0]
+    if (firstHistory?.tempPath) {
+      const r1 = await window.api.readTempImage({ path: firstHistory.tempPath })
+      if ((r1 as { ok: boolean; dataUrl?: string }).ok && (r1 as { dataUrl?: string }).dataUrl) {
+        inspectDialog.originalUrl = (r1 as { dataUrl: string }).dataUrl
+      }
+    }
+    if (!inspectDialog.originalUrl && target.path) {
+      const r2 = await window.api.readImageFile({ path: target.path })
+      if ((r2 as { ok: boolean; dataUrl?: string }).ok && (r2 as { dataUrl?: string }).dataUrl) {
+        inspectDialog.originalUrl = (r2 as { dataUrl: string }).dataUrl
+      }
+    }
+
+    // 右侧：当前图（优先用 dataUrl，否则从当前 history 读取）
+    if (target.dataUrl) {
+      inspectDialog.currentUrl = target.dataUrl
+    } else {
+      const currentHistory = target.history[target.historyIndex]
+      if (currentHistory?.tempPath) {
+        const r3 = await window.api.readTempImage({ path: currentHistory.tempPath })
+        if ((r3 as { ok: boolean; dataUrl?: string }).ok && (r3 as { dataUrl?: string }).dataUrl) {
+          inspectDialog.currentUrl = (r3 as { dataUrl: string }).dataUrl
+        }
+      }
+    }
+
+    if (inspectDialog.hasProcessed && target.historyIndex === 0) {
+      inspectDialog.hasProcessed = false
+    }
+  } finally {
+    inspectDialog.loading = false
+  }
+}
+
+const inspectImage = async (target: EditableImage): Promise<void> => {
+  inspectDialog.visible = true
+  inspectDialog.imageIndex = images.value.findIndex((img) => img.id === target.id)
+  await loadInspectImage(target)
+}
+
+const inspectPrevImage = async (): Promise<void> => {
+  if (inspectDialog.imageIndex <= 0) return
+  inspectDialog.imageIndex -= 1
+  await loadInspectImage(images.value[inspectDialog.imageIndex])
+}
+
+const inspectNextImage = async (): Promise<void> => {
+  if (inspectDialog.imageIndex < 0 || inspectDialog.imageIndex >= images.value.length - 1) return
+  inspectDialog.imageIndex += 1
+  await loadInspectImage(images.value[inspectDialog.imageIndex])
+}
+
+const closeInspectDialog = (): void => {
+  inspectDialog.visible = false
+  inspectDialog.imageIndex = -1
+  inspectDialog.originalUrl = ''
+  inspectDialog.currentUrl = ''
+}
+
 const removeImage = async (target: EditableImage): Promise<void> => {
   await imageStore.remove(target.id)
   selectedIds.value = selectedIds.value.filter((item) => item !== target.id)
@@ -973,6 +1053,25 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
 }
 
 const onKeydown = (event: KeyboardEvent): void => {
+  // 检查对话框打开时优先处理导航键
+  if (inspectDialog.visible) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeInspectDialog()
+      return
+    }
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      void inspectPrevImage()
+      return
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      void inspectNextImage()
+      return
+    }
+  }
+
   if (isEditableTarget(event.target)) return
 
   if (event.key === 'F7') {
@@ -1501,6 +1600,7 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
               <p class="thumb-name" :title="item.name">{{ item.name }}</p>
               <div class="thumb-foot">
                 <span>{{ item.ext.toUpperCase() }} · {{ formatSize(currentSize(item)) }}</span>
+                <button class="link-btn" type="button" @click.stop="inspectImage(item)">检查</button>
                 <button class="link-btn danger" type="button" @click.stop="removeImage(item)">
                   移除
                 </button>
@@ -1544,6 +1644,7 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
                 <td class="col-path" :title="item.path">{{ item.path }}</td>
                 <td class="col-actions">
                   <button class="link-btn" type="button" @click.stop="editImage(item)">编辑</button>
+                  <button class="link-btn" type="button" @click.stop="inspectImage(item)">检查</button>
                   <button class="link-btn danger" type="button" @click.stop="removeImage(item)">
                     移除
                   </button>
@@ -1701,6 +1802,76 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
           >
             关闭
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 检查原图 vs 当前图 -->
+    <div v-if="inspectDialog.visible" class="inspect-mask" @click.self="closeInspectDialog">
+      <div class="inspect-dialog">
+        <div class="inspect-header">
+          <div class="inspect-header-left">
+            <h3 class="inspect-title">检查图像处理前后对比</h3>
+            <span v-if="inspectDialog.imageIndex >= 0" class="inspect-counter">
+              {{ inspectDialog.imageIndex + 1 }} / {{ images.length }}
+            </span>
+          </div>
+          <div class="inspect-header-right">
+            <button
+              class="inspect-nav"
+              type="button"
+              title="前一图像 (←)"
+              :disabled="inspectDialog.imageIndex <= 0 || inspectDialog.loading"
+              @click="inspectPrevImage"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+            <button
+              class="inspect-nav"
+              type="button"
+              title="后一图像 (→)"
+              :disabled="inspectDialog.imageIndex < 0 || inspectDialog.imageIndex >= images.length - 1 || inspectDialog.loading"
+              @click="inspectNextImage"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 6l6 6-6 6" />
+              </svg>
+            </button>
+            <button class="inspect-close" type="button" title="关闭 (Esc)" @click="closeInspectDialog">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <path d="M6 6l12 12" />
+                <path d="M18 6L6 18" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <p class="inspect-filename">{{ inspectDialog.fileName }}</p>
+
+        <div v-if="inspectDialog.loading" class="inspect-loading">正在加载图像...</div>
+
+        <div v-else class="inspect-body">
+          <div class="inspect-pane">
+            <div class="inspect-pane-label">原图</div>
+            <div class="inspect-img-wrap">
+              <img v-if="inspectDialog.originalUrl" :src="inspectDialog.originalUrl" alt="原图" />
+              <span v-else class="inspect-empty">无法加载原图</span>
+            </div>
+          </div>
+
+          <div class="inspect-divider">
+            <span v-if="inspectDialog.hasProcessed" class="inspect-diff-badge">已处理</span>
+            <span v-else class="inspect-diff-badge inspect-diff-badge--same">未处理</span>
+          </div>
+
+          <div class="inspect-pane">
+            <div class="inspect-pane-label">当前图</div>
+            <div class="inspect-img-wrap">
+              <img v-if="inspectDialog.currentUrl" :src="inspectDialog.currentUrl" alt="当前图" />
+              <span v-else class="inspect-empty">无图像</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -2368,5 +2539,212 @@ const onArchiveDrop = async (archiveId: string, event: DragEvent): Promise<void>
   .page-body {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- 检查对话框 ---------- */
+.inspect-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+
+.inspect-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1200px, 92vw);
+  height: min(780px, 88vh);
+  background: var(--color-bg-1, #fff);
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  color: var(--color-text-1);
+}
+
+.inspect-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 6px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.inspect-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.inspect-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.inspect-counter {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-2);
+  background-color: var(--color-surface-soft);
+}
+
+.inspect-header-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.inspect-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--color-text-2);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.inspect-nav svg {
+  width: 16px;
+  height: 16px;
+}
+
+.inspect-nav:hover:not(:disabled) {
+  background-color: var(--color-surface-soft);
+  color: var(--color-primary);
+}
+
+.inspect-nav:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.inspect-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--color-text-3);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.inspect-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+.inspect-close:hover {
+  background-color: var(--color-surface-soft);
+  color: var(--color-text-1);
+}
+
+.inspect-filename {
+  margin: 0;
+  padding: 0 20px 10px;
+  font-size: 12px;
+  color: var(--color-text-3);
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inspect-loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--color-text-3);
+}
+
+.inspect-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.inspect-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.inspect-pane-label {
+  flex-shrink: 0;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-2);
+  background-color: var(--color-surface-soft);
+  border-bottom: 1px solid var(--color-border);
+  text-align: center;
+}
+
+.inspect-img-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+  background-color: var(--color-surface-soft);
+}
+
+.inspect-img-wrap img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  border-radius: 4px;
+}
+
+.inspect-empty {
+  font-size: 13px;
+  color: var(--color-text-3);
+}
+
+.inspect-divider {
+  width: 1px;
+  flex-shrink: 0;
+  background-color: var(--color-border);
+  position: relative;
+}
+
+.inspect-diff-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 6px 10px;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #fff;
+  background: linear-gradient(135deg, #3b82f6, #6366f1);
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.35);
+}
+
+.inspect-diff-badge--same {
+  background: linear-gradient(135deg, #6b7280, #4b5563);
+  box-shadow: 0 2px 8px rgba(107, 114, 128, 0.35);
 }
 </style>
