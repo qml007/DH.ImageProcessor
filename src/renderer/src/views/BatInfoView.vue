@@ -15,6 +15,7 @@ interface BatInfoRow {
   bgColor: string
   arcNameLen: number
   arcNamePreStr: string
+  arcNamePostStr: string
   memo: string
   arcCount: number
 }
@@ -72,6 +73,7 @@ const form = reactive({
   bgColor: '#FFFFFF',
   arcNameLen: 4,
   arcNamePreStr: '',
+  arcNamePostStr: '',
   memo: ''
 })
 const formError = ref('')
@@ -138,6 +140,7 @@ const openCreate = (): void => {
   form.bgColor = defaultBgColor.value
   form.arcNameLen = 4
   form.arcNamePreStr = ''
+  form.arcNamePostStr = ''
   form.memo = ''
   formError.value = ''
   modalVisible.value = true
@@ -151,6 +154,7 @@ const openEdit = (row: BatInfoRow): void => {
   form.bgColor = row.bgColor || '#FFFFFF'
   form.arcNameLen = row.arcNameLen ?? 4
   form.arcNamePreStr = row.arcNamePreStr ?? ''
+  form.arcNamePostStr = row.arcNamePostStr ?? ''
   form.memo = row.memo
   formError.value = ''
   modalVisible.value = true
@@ -171,6 +175,7 @@ const submitForm = async (): Promise<void> => {
       bgColor: form.bgColor,
       arcNameLen: form.arcNameLen,
       arcNamePreStr: form.arcNamePreStr.trim(),
+      arcNamePostStr: form.arcNamePostStr.trim(),
       memo: form.memo.trim()
     }
     const result = editing.value
@@ -238,6 +243,7 @@ const removeItem = async (row: BatInfoRow): Promise<void> => {
                 <th>档案数</th>
                 <th>名称位数</th>
                 <th>名称前缀</th>
+                <th>名称后缀</th>
                 <th>建立时间</th>
                 <th>状态</th>
                 <th>排序号</th>
@@ -257,6 +263,7 @@ const removeItem = async (row: BatInfoRow): Promise<void> => {
                 <td class="mono-cell">{{ row.arcCount }}</td>
                 <td class="mono-cell">{{ row.arcNameLen }}</td>
                 <td class="mono-cell">{{ row.arcNamePreStr || '—' }}</td>
+                <td class="mono-cell">{{ row.arcNamePostStr || '—' }}</td>
                 <td class="time-cell">{{ formatTime(row.timeOfCreate) }}</td>
                 <td>
                   <span class="tag" :class="row.status === 1 ? 'tag-success' : 'tag-neutral'">
@@ -441,6 +448,18 @@ const removeItem = async (row: BatInfoRow): Promise<void> => {
               placeholder="可选：导出时拼接在档案名称前"
             />
             <p class="form-hint">导出 PDF / Excel 时，会拼在档案名称前作为文件名或名称列值。</p>
+          </div>
+          <div class="form-item modal-gap">
+            <label class="form-label" for="bat-arc-name-post-str">档案名称后缀</label>
+            <input
+              id="bat-arc-name-post-str"
+              v-model="form.arcNamePostStr"
+              class="input"
+              type="text"
+              maxlength="30"
+              placeholder="可选：导出时拼接在档案名称后"
+            />
+            <p class="form-hint">导出 PDF / Excel 时，会拼在档案名称后作为文件名或名称列值。</p>
           </div>
           <div class="form-item modal-gap">
             <label class="form-label" for="bat-memo">备注</label>

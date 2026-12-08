@@ -703,6 +703,8 @@ export interface BatInfoRow {
   arcNameLen: number
   /** 档案名称前缀，导出时拼接在档案名称前 */
   arcNamePreStr: string
+  /** 档案名称后缀，导出时拼接在档案名称后 */
+  arcNamePostStr: string
   memo: string
   /** 该批次包含的档案数量 */
   arcCount: number
@@ -723,6 +725,8 @@ export interface BatInfoSavePayload {
   arcNameLen?: number
   /** 默认空字符串 */
   arcNamePreStr?: string
+  /** 默认空字符串 */
+  arcNamePostStr?: string
   memo?: string
 }
 

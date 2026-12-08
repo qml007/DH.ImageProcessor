@@ -60,6 +60,7 @@ const createSchema = (db: Database.Database): void => {
       bgColor TEXT NOT NULL DEFAULT '#FFFFFF',
       arcNameLen INTEGER NOT NULL DEFAULT 4,
       arcNamePreStr TEXT,
+      arcNamePostStr TEXT,
       memo TEXT
     );
 
@@ -188,6 +189,7 @@ const migrateSchema = (db: Database.Database): void => {
   ensureColumn(db, 'batInfo', 'bgColor', "bgColor TEXT NOT NULL DEFAULT '#FFFFFF'")
   ensureColumn(db, 'batInfo', 'arcNameLen', 'arcNameLen INTEGER NOT NULL DEFAULT 4')
   ensureColumn(db, 'batInfo', 'arcNamePreStr', 'arcNamePreStr TEXT')
+  ensureColumn(db, 'batInfo', 'arcNamePostStr', 'arcNamePostStr TEXT')
   ensureColumn(db, 'batArcFieldInfo', 'defaultValue', 'defaultValue TEXT')
 }
 

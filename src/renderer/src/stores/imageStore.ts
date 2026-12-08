@@ -40,6 +40,7 @@ const state = reactive({
   batCode: '',
   arcNameLen: 4,
   arcNamePreStr: '',
+  arcNamePostStr: '',
   archives: [] as Archive[],
   /** 各档案的图像数量（进入页面时从数据库一次性统计） */
   archiveCounts: {} as Record<string, number>,
@@ -156,6 +157,7 @@ const loadBatchInfo = async (): Promise<void> => {
     state.batCode = ''
     state.arcNameLen = 4
     state.arcNamePreStr = ''
+    state.arcNamePostStr = ''
     return
   }
 
@@ -165,15 +167,18 @@ const loadBatchInfo = async (): Promise<void> => {
       state.batCode = result.item.batCode
       state.arcNameLen = result.item.arcNameLen ?? 4
       state.arcNamePreStr = result.item.arcNamePreStr ?? ''
+      state.arcNamePostStr = result.item.arcNamePostStr ?? ''
     } else {
       state.batCode = ''
       state.arcNameLen = 4
       state.arcNamePreStr = ''
+      state.arcNamePostStr = ''
     }
   } catch {
     state.batCode = ''
     state.arcNameLen = 4
     state.arcNamePreStr = ''
+    state.arcNamePostStr = ''
   }
 }
 
@@ -223,6 +228,11 @@ export const imageStore = {
   /** 当前批次的档案名称前缀 */
   get arcNamePreStr(): string {
     return state.arcNamePreStr
+  },
+
+  /** 当前批次的档案名称后缀 */
+  get arcNamePostStr(): string {
+    return state.arcNamePostStr
   },
 
   get loading(): boolean {

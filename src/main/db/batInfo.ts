@@ -24,6 +24,8 @@ export interface BatInfoRow {
   arcNameLen: number
   /** 档案名称前缀，导出时拼接在档案名称前 */
   arcNamePreStr: string
+  /** 档案名称后缀，导出时拼接在档案名称后 */
+  arcNamePostStr: string
   memo: string
   /** 该批次包含的档案数量 */
   arcCount: number
@@ -47,6 +49,8 @@ export interface BatInfoInput {
   arcNameLen?: number
   /** 默认空字符串 */
   arcNamePreStr?: string
+  /** 默认空字符串 */
+  arcNamePostStr?: string
   memo?: string
 }
 
@@ -64,6 +68,7 @@ const mapBatInfoRow = (row: {
   bgColor: string
   arcNameLen: number
   arcNamePreStr: string | null
+  arcNamePostStr: string | null
   memo: string | null
   arcCount: number
 }): BatInfoRow => ({
@@ -77,12 +82,13 @@ const mapBatInfoRow = (row: {
   bgColor: row.bgColor,
   arcNameLen: row.arcNameLen ?? 4,
   arcNamePreStr: row.arcNamePreStr ?? '',
+  arcNamePostStr: row.arcNamePostStr ?? '',
   memo: row.memo ?? '',
   arcCount: row.arcCount ?? 0
 })
 
 const SELECT_COLS =
-  'batId, batCode, arcTypeId, arcTypeName, timeOfCreate, status, sortNo, bgColor, arcNameLen, arcNamePreStr, memo, (SELECT COUNT(*) FROM arcInfo a WHERE a.batId = batInfo.batId) AS arcCount'
+  'batId, batCode, arcTypeId, arcTypeName, timeOfCreate, status, sortNo, bgColor, arcNameLen, arcNamePreStr, arcNamePostStr, memo, (SELECT COUNT(*) FROM arcInfo a WHERE a.batId = batInfo.batId) AS arcCount'
 
 // 生成当日批次编号：b_yyyymmdd_xxx，xxx 为当日序号（3 位补零）
 // 调用方须在事务内使用，保证 count 与 insert 之间无并发插入
@@ -142,8 +148,8 @@ export function createBatInfo(input: BatInfoInput): BatInfoRow {
     const bgColor = normalizeBgColor(input.bgColor) || defaultBgColor()
 
     db.prepare(
-      `INSERT INTO batInfo (batId, batCode, arcTypeId, arcTypeName, timeOfCreate, status, sortNo, bgColor, arcNameLen, arcNamePreStr, memo)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO batInfo (batId, batCode, arcTypeId, arcTypeName, timeOfCreate, status, sortNo, bgColor, arcNameLen, arcNamePreStr, arcNamePostStr, memo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       batId,
       batCode,
@@ -155,6 +161,7 @@ export function createBatInfo(input: BatInfoInput): BatInfoRow {
       bgColor,
       input.arcNameLen ?? 4,
       input.arcNamePreStr ?? '',
+      input.arcNamePostStr ?? '',
       input.memo ?? ''
     )
     return batId
@@ -182,7 +189,7 @@ export function updateBatInfo(
 
   const info = db
     .prepare(
-      `UPDATE batInfo SET batCode = ?, arcTypeId = ?, arcTypeName = ?, status = ?, sortNo = ?, bgColor = ?, arcNameLen = ?, arcNamePreStr = ?, memo = ?
+      `UPDATE batInfo SET batCode = ?, arcTypeId = ?, arcTypeName = ?, status = ?, sortNo = ?, bgColor = ?, arcNameLen = ?, arcNamePreStr = ?, arcNamePostStr = ?, memo = ?
        WHERE batId = ?`
     )
     .run(
@@ -194,6 +201,7 @@ export function updateBatInfo(
       normalizeBgColor(input.bgColor) || existing.bgColor,
       input.arcNameLen ?? existing.arcNameLen,
       input.arcNamePreStr ?? existing.arcNamePreStr,
+      input.arcNamePostStr ?? existing.arcNamePostStr,
       input.memo ?? existing.memo,
       batId
     )

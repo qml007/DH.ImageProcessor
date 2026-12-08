@@ -1228,6 +1228,7 @@ app.whenReady().then(async () => {
         bgColor?: string
         arcNameLen?: number
         arcNamePreStr?: string
+        arcNamePostStr?: string
         memo?: string
       }
     ) => {
@@ -1241,6 +1242,7 @@ app.whenReady().then(async () => {
             bgColor: payload.bgColor,
             arcNameLen: payload.arcNameLen,
             arcNamePreStr: payload.arcNamePreStr,
+            arcNamePostStr: payload.arcNamePostStr,
             memo: payload.memo
           })
         }
@@ -1262,6 +1264,7 @@ app.whenReady().then(async () => {
         bgColor?: string
         arcNameLen?: number
         arcNamePreStr?: string
+        arcNamePostStr?: string
         memo?: string
       }
     ) => {
@@ -1275,6 +1278,7 @@ app.whenReady().then(async () => {
             bgColor: payload.bgColor,
             arcNameLen: payload.arcNameLen,
             arcNamePreStr: payload.arcNamePreStr,
+            arcNamePostStr: payload.arcNamePostStr,
             memo: payload.memo
           })
         }
@@ -1938,7 +1942,7 @@ app.whenReady().then(async () => {
         const valueMap = new Map(
           listArcFieldValue(archive.arcId).map((item) => [item.batFieldId, item.fieldValue])
         )
-        const displayName = `${batch.arcNamePreStr ?? ''}${archive.arcName}`
+        const displayName = `${batch.arcNamePreStr ?? ''}${archive.arcName}${batch.arcNamePostStr ?? ''}`
         return [displayName, ...fields.map((field) => valueMap.get(field.id) ?? '')]
       })
 

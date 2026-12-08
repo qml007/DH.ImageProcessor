@@ -52,6 +52,7 @@ interface BatchOption {
   arcTypeName: string
   status: number
   arcNamePreStr: string
+  arcNamePostStr: string
 }
 
 const batches = ref<BatchOption[]>([])
@@ -70,7 +71,8 @@ const loadBatches = async (): Promise<void> => {
           arcTypeId: item.arcTypeId,
           arcTypeName: item.arcTypeName,
           status: item.status,
-          arcNamePreStr: item.arcNamePreStr ?? ''
+          arcNamePreStr: item.arcNamePreStr ?? '',
+          arcNamePostStr: item.arcNamePostStr ?? ''
         }))
     }
 
@@ -722,13 +724,14 @@ const exportPdf = async (dir: string, doubleLayer: boolean, targets?: Archive[])
   try {
     const archives: PdfExportArchive[] = []
     const preStr = imageStore.arcNamePreStr ?? ''
+    const postStr = imageStore.arcNamePostStr ?? ''
 
     for (const item of resolvedTargets) {
       const prepared = await prepareArchiveImages(item.id)
       const archive: PdfExportArchive = {
         name: item.name,
         images: prepared.images,
-        fileName: sanitizeFileName(`${preStr}${item.name}`)
+        fileName: sanitizeFileName(`${preStr}${item.name}${postStr}`)
       }
       // 单层 PDF 不携带 OCR 版本信息，确保不会写入任何文字层
       if (doubleLayer) archive.metas = prepared.metas
