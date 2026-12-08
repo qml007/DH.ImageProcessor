@@ -24,6 +24,8 @@ interface JpegInfo {
   height: number
   components: number
   baseline: boolean
+  /** 每英寸像素数，未声明时为 0 */
+  dpi: number
 }
 
 interface PngInfo {
@@ -33,7 +35,12 @@ interface PngInfo {
   colorType: number
   interlace: number
   idat: Buffer
+  /** 每英寸像素数，未声明时为 0 */
+  dpi: number
 }
+
+/** 未嵌入 DPI 元数据时的假定扫描分辨率 */
+const DEFAULT_IMAGE_DPI = 200
 
 /** OCR 文字块，坐标为图像像素（左上角原点） */
 export interface PdfTextBlock {
@@ -91,6 +98,7 @@ function parseJpeg(buffer: Buffer): JpegInfo | null {
   if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) return null
 
   let offset = 2
+  let dpi = 0
 
   while (offset + 3 < buffer.length) {
     if (buffer[offset] !== 0xff) {
@@ -113,6 +121,21 @@ function parseJpeg(buffer: Buffer): JpegInfo | null {
 
     const segmentLength = buffer.readUInt16BE(offset)
 
+    // APP0 JFIF：marker = 0xE0，段内容以 "JFIF\0" 开头
+    if (marker === 0xe0 && offset + 14 < buffer.length) {
+      const id = buffer.toString('ascii', offset + 2, offset + 7)
+      if (id === 'JFIF\0') {
+        const densityUnits = buffer.readUInt8(offset + 9)
+        const xDensity = buffer.readUInt16BE(offset + 10)
+        // densityUnits: 0=无单位, 1=每英寸, 2=每厘米
+        if (densityUnits === 1 && xDensity > 0) {
+          dpi = xDensity
+        } else if (densityUnits === 2 && xDensity > 0) {
+          dpi = Math.round(xDensity * 2.54)
+        }
+      }
+    }
+
     if (SOF_MARKERS.has(marker) && offset + 7 < buffer.length) {
       const height = buffer.readUInt16BE(offset + 3)
       const width = buffer.readUInt16BE(offset + 5)
@@ -120,7 +143,7 @@ function parseJpeg(buffer: Buffer): JpegInfo | null {
 
       if (!width || !height || !components) return null
 
-      return { width, height, components, baseline: marker === 0xc0 || marker === 0xc1 }
+      return { width, height, components, baseline: marker === 0xc0 || marker === 0xc1, dpi }
     }
 
     if (segmentLength < 2) break
@@ -140,6 +163,7 @@ function parsePng(buffer: Buffer): PngInfo | null {
   let bitDepth = 0
   let colorType = -1
   let interlace = -1
+  let dpi = 0
   const idats: Buffer[] = []
 
   while (offset + 8 <= buffer.length) {
@@ -156,6 +180,13 @@ function parsePng(buffer: Buffer): PngInfo | null {
       bitDepth = buffer.readUInt8(dataStart + 8)
       colorType = buffer.readUInt8(dataStart + 9)
       interlace = buffer.readUInt8(dataStart + 12)
+    } else if (type === 'pHYs' && length >= 9) {
+      const ppux = buffer.readUInt32BE(dataStart)
+      const unit = buffer.readUInt8(dataStart + 8)
+      // unit: 0=未知, 1=米
+      if (unit === 1 && ppux > 0) {
+        dpi = Math.round(ppux * 0.0254)
+      }
     } else if (type === 'IDAT') {
       idats.push(buffer.subarray(dataStart, dataEnd))
     } else if (type === 'IEND') {
@@ -167,7 +198,7 @@ function parsePng(buffer: Buffer): PngInfo | null {
 
   if (!width || !height || !idats.length) return null
 
-  return { width, height, bitDepth, colorType, interlace, idat: Buffer.concat(idats) }
+  return { width, height, bitDepth, colorType, interlace, idat: Buffer.concat(idats), dpi }
 }
 
 function transcodeToJpeg(buffer: Buffer): PdfImageData | null {
@@ -183,8 +214,12 @@ function transcodeToJpeg(buffer: Buffer): PdfImageData | null {
 
 interface EmbeddedPageImage {
   image: PdfLibImage
-  width: number
-  height: number
+  /** 原始像素宽 */
+  pixelWidth: number
+  /** 原始像素高 */
+  pixelHeight: number
+  /** 图像 DPI，未声明时为 0 */
+  dpi: number
 }
 
 async function embedImage(doc: PDFDocument, dataUrl: string): Promise<EmbeddedPageImage | null> {
@@ -198,7 +233,7 @@ async function embedImage(doc: PDFDocument, dataUrl: string): Promise<EmbeddedPa
     if (info) {
       try {
         const image = await doc.embedJpg(decoded.data)
-        return { image, width: info.width, height: info.height }
+        return { image, pixelWidth: info.width, pixelHeight: info.height, dpi: info.dpi }
       } catch {
         // CMYK 等特殊 JPEG 交给 nativeImage 重新编码
       }
@@ -210,7 +245,7 @@ async function embedImage(doc: PDFDocument, dataUrl: string): Promise<EmbeddedPa
     if (info) {
       try {
         const image = await doc.embedPng(decoded.data)
-        return { image, width: info.width, height: info.height }
+        return { image, pixelWidth: info.width, pixelHeight: info.height, dpi: info.dpi }
       } catch {
         // 特殊 PNG 交给 nativeImage 重新编码
       }
@@ -221,7 +256,7 @@ async function embedImage(doc: PDFDocument, dataUrl: string): Promise<EmbeddedPa
   if (!jpeg) return null
 
   const image = await doc.embedJpg(jpeg.data)
-  return { image, width: jpeg.width, height: jpeg.height }
+  return { image, pixelWidth: jpeg.width, pixelHeight: jpeg.height, dpi: 0 }
 }
 
 /** 在图片上叠加不可见文字层（渲染模式 3），使 PDF 可搜索、可复制 */
@@ -229,7 +264,9 @@ function drawTextLayer(
   page: PDFPage,
   font: PDFFont,
   blocks: PdfTextBlock[],
-  pageHeight: number
+  _pageWidth: number,
+  pageHeight: number,
+  scale: number
 ): void {
   page.pushOperators(
     PDFOperator.of(PDFOperatorNames.SetTextRenderingMode, [PDFNumber.of(3)])
@@ -239,16 +276,20 @@ function drawTextLayer(
     const text = block.text.replace(/\s+/g, ' ').trim()
     if (!text || block.width <= 0 || block.height <= 0) continue
 
-    let size = Math.max(block.height * 0.9, 4)
+    const blockW = block.width * scale
+    const blockH = block.height * scale
+
+    let size = Math.max(blockH * 0.9, 4)
 
     try {
       const naturalWidth = font.widthOfTextAtSize(text, size)
-      if (naturalWidth > block.width) {
-        size *= block.width / naturalWidth
+      if (naturalWidth > blockW) {
+        size *= blockW / naturalWidth
       }
 
-      const y = pageHeight - block.y - block.height + (block.height - size) / 2
-      page.drawText(text, { x: block.x, y, size, font })
+      const x = block.x * scale
+      const y = pageHeight - block.y * scale - blockH + (blockH - size) / 2
+      page.drawText(text, { x, y, size, font })
     } catch {
       // 个别字符无法编码时跳过该行，不影响图片页
     }
@@ -300,12 +341,18 @@ export async function buildPdfFromDataUrls(
       continue
     }
 
-    const page = doc.addPage([embedded.width, embedded.height])
-    page.drawImage(embedded.image, { x: 0, y: 0, width: embedded.width, height: embedded.height })
+    // 像素 → PDF 点：1 pt = 1/72 英寸，所以 scale = 72 / DPI
+    const dpi = embedded.dpi || DEFAULT_IMAGE_DPI
+    const scale = 72 / dpi
+    const pageWidth = embedded.pixelWidth * scale
+    const pageHeight = embedded.pixelHeight * scale
+
+    const page = doc.addPage([pageWidth, pageHeight])
+    page.drawImage(embedded.image, { x: 0, y: 0, width: pageWidth, height: pageHeight })
 
     const blocks = textPages[index]
     if (font && blocks?.length) {
-      drawTextLayer(page, font, blocks, embedded.height)
+      drawTextLayer(page, font, blocks, pageWidth, pageHeight, scale)
     }
 
     used += 1
