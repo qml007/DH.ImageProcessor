@@ -1647,6 +1647,43 @@ const goPrev = (): void => openImage(prevImage.value)
 
 const goNext = (): void => openImage(nextImage.value)
 
+// ---------- 批次树 ----------
+
+/** 默认展开的档案集合：进入页面后仅自动展开当前档案 */
+const expandedArchives = ref<Set<string>>(new Set())
+
+/** 某档案是否展开 */
+const isArchiveExpanded = (arcId: string): boolean => expandedArchives.value.has(arcId)
+
+/** 展开 / 折叠档案 */
+const toggleArchiveExpand = (arcId: string): void => {
+  if (expandedArchives.value.has(arcId)) {
+    expandedArchives.value.delete(arcId)
+  } else {
+    expandedArchives.value.add(arcId)
+    // 展开时确保该档案的图像已从数据库加载
+    void imageStore.ensureArchiveLoaded(arcId)
+  }
+}
+
+/** 点击树中的图像项：若跨档案则先切档案再路由，否则直接路由 */
+const handleTreeImageClick = async (target: EditableImage): Promise<void> => {
+  if (target.arcId !== imageStore.activeArchiveId) {
+    imageStore.selectArchive(target.arcId)
+    expandedArchives.value.add(target.arcId)
+  }
+  openImage(target)
+}
+
+/** 当前档案切换时，自动展开该档案 */
+watch(
+  () => imageStore.activeArchiveId,
+  (arcId) => {
+    if (arcId) expandedArchives.value.add(arcId)
+  },
+  { immediate: true }
+)
+
 const persistState = async (
   target: EditableImage,
   dataUrl: string,
@@ -2283,8 +2320,46 @@ const handleAction = (action: EditAction): void => {
         </div>
 
         <div class="canvas">
-          <div class="zoom-control" :class="{ 'is-dragging': zoomDragging }">
-            <span class="zoom-value">{{ zoom }}%</span>
+          <aside class="batch-tree-panel">
+            <!-- <div class="batch-tree-title">批次内容</div> -->
+            <ul class="batch-tree-list">
+              <li
+                v-for="arc in imageStore.archives"
+                :key="arc.id"
+                class="batch-tree-arc"
+                :class="{ 'is-active': imageStore.activeArchiveId === arc.id }"
+              >
+                <button class="batch-tree-arc-head" type="button" @click="toggleArchiveExpand(arc.id)">
+                  <span class="batch-tree-expand">{{ isArchiveExpanded(arc.id) ? '▾' : '▸' }}</span>
+                  <span class="batch-tree-arc-name">{{ arc.name }}</span>
+                  <span class="batch-tree-arc-count">({{ imageStore.countOf(arc.id) }})</span>
+                </button>
+                <ul v-if="isArchiveExpanded(arc.id)" class="batch-tree-imgs">
+                  <li
+                    v-for="(img, idx) in imageStore.imagesOf(arc.id)"
+                    :key="img.id"
+                    class="batch-tree-img"
+                    :class="{ 'is-active': image?.id === img.id }"
+                    @click="handleTreeImageClick(img)"
+                  >
+                    <span class="batch-tree-img-index">{{ idx + 1 }}</span>
+                    <span class="batch-tree-img-name" :title="img.name">{{ img.name }}</span>
+                  </li>
+                  <li v-if="!imageStore.imagesOf(arc.id).length" class="batch-tree-empty">暂无图片</li>
+                </ul>
+              </li>
+              <li v-if="!imageStore.archives.length" class="batch-tree-empty">当前批次还没有档案</li>
+            </ul>
+          </aside>
+
+          <div
+            ref="stageRef"
+            class="canvas-stage"
+            :class="{ picking, manual: manualMode, 'page-numbering': pageNumberMode }"
+            @wheel="handleWheel"
+          >
+            <div class="zoom-control" :class="{ 'is-dragging': zoomDragging }">
+              <span class="zoom-value">{{ zoom }}%</span>
             <div
               ref="zoomTrackRef"
               class="zoom-track"
@@ -2312,12 +2387,6 @@ const handleAction = (action: EditAction): void => {
             </button>
           </div>
 
-          <div
-            ref="stageRef"
-            class="canvas-stage"
-            :class="{ picking, manual: manualMode, 'page-numbering': pageNumberMode }"
-            @wheel="handleWheel"
-          >
             <div class="stage-viewport">
               <div ref="frameRef" class="stage-frame" :style="frameStyle" @mousedown="startSelect">
                 <img
@@ -2866,7 +2935,7 @@ const handleAction = (action: EditAction): void => {
 
 .canvas {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: 220px minmax(0, 1fr);
   grid-template-rows: auto auto;
   align-items: start;
   gap: 12px;
@@ -2882,6 +2951,158 @@ const handleAction = (action: EditAction): void => {
   justify-content: center;
   align-items: center;
   gap: 12px;
+}
+
+.batch-tree-panel {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  display: flex;
+  flex-direction: column;
+  max-height: 62vh;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.batch-tree-title {
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-subtle);
+  letter-spacing: 0.5px;
+  border-bottom: 1px solid var(--color-border);
+  background-color: var(--color-surface-soft);
+  text-transform: uppercase;
+}
+
+.batch-tree-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 0;
+  list-style: none;
+  margin: 0;
+}
+
+.batch-tree-arc {
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.batch-tree-arc:last-child {
+  border-bottom: none;
+}
+
+.batch-tree-arc.is-active > .batch-tree-arc-head {
+  background-color: var(--color-primary-soft, rgba(59, 130, 246, 0.08));
+  color: var(--color-primary);
+}
+
+.batch-tree-arc-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  background: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-strong);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.batch-tree-arc-head:hover {
+  background-color: var(--color-surface-soft);
+}
+
+.batch-tree-expand {
+  width: 14px;
+  font-size: 10px;
+  color: var(--color-text-subtle);
+  flex-shrink: 0;
+}
+
+.batch-tree-arc-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-tree-arc-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--color-text-subtle);
+  flex-shrink: 0;
+}
+
+.batch-tree-imgs {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0 4px;
+  background-color: var(--color-surface-soft);
+}
+
+.batch-tree-img {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 28px;
+  font-size: 12.5px;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.batch-tree-img:hover {
+  background-color: var(--color-border-soft);
+}
+
+.batch-tree-img.is-active {
+  background-color: var(--color-primary, #3b82f6);
+  color: #fff;
+}
+
+.batch-tree-img.is-active:hover {
+  background-color: var(--color-primary, #3b82f6);
+}
+
+.batch-tree-img-index {
+  width: 18px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-subtle);
+  text-align: center;
+  flex-shrink: 0;
+  background-color: var(--color-surface);
+  border-radius: 3px;
+  padding: 1px 0;
+}
+
+.batch-tree-img.is-active .batch-tree-img-index {
+  background-color: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.batch-tree-img-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-tree-empty {
+  padding: 12px;
+  font-size: 12px;
+  color: var(--color-text-subtle);
+  text-align: center;
+}
+
+.batch-tree-imgs .batch-tree-empty {
+  padding-left: 28px;
+  text-align: left;
 }
 
 .canvas-stage {
@@ -2928,13 +3149,13 @@ const handleAction = (action: EditAction): void => {
 }
 
 .zoom-control {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   align-items: center;
-  align-self: flex-start;
-  flex-shrink: 0;
-  grid-column: 1;
-  grid-row: 1;
   gap: 8px;
   padding: 8px 6px;
   border: 1px solid var(--color-border-strong);
