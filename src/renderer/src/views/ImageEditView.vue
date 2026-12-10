@@ -2959,33 +2959,32 @@ const handleAction = (action: EditAction): void => {
   display: flex;
   flex-direction: column;
   max-height: 62vh;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 
 .batch-tree-title {
-  padding: 10px 12px;
-  font-size: 12px;
+  padding: 14px 16px;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--color-text-subtle);
-  letter-spacing: 0.5px;
+  color: var(--color-text-1);
   border-bottom: 1px solid var(--color-border);
-  background-color: var(--color-surface-soft);
-  text-transform: uppercase;
+  background-color: var(--color-surface);
 }
 
 .batch-tree-list {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 0;
+  padding: 4px 0;
   list-style: none;
   margin: 0;
 }
 
 .batch-tree-arc {
-  border-bottom: 1px solid var(--color-border-soft);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .batch-tree-arc:last-child {
@@ -2993,7 +2992,7 @@ const handleAction = (action: EditAction): void => {
 }
 
 .batch-tree-arc.is-active > .batch-tree-arc-head {
-  background-color: var(--color-primary-soft, rgba(59, 130, 246, 0.08));
+  background-color: var(--color-primary-soft);
   color: var(--color-primary);
 }
 
@@ -3002,15 +3001,15 @@ const handleAction = (action: EditAction): void => {
   align-items: center;
   gap: 4px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 9px 12px;
   border: none;
   background: none;
   font-size: 13px;
   font-weight: 600;
-  color: var(--color-text-strong);
+  color: var(--color-text-1);
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s;
+  transition: background-color 0.18s ease;
 }
 
 .batch-tree-arc-head:hover {
@@ -3020,7 +3019,7 @@ const handleAction = (action: EditAction): void => {
 .batch-tree-expand {
   width: 14px;
   font-size: 10px;
-  color: var(--color-text-subtle);
+  color: var(--color-text-3);
   flex-shrink: 0;
 }
 
@@ -3032,57 +3031,66 @@ const handleAction = (action: EditAction): void => {
 }
 
 .batch-tree-arc-count {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
   font-size: 11px;
-  font-weight: 400;
-  color: var(--color-text-subtle);
+  font-weight: 500;
+  color: var(--color-text-2);
+  background-color: var(--color-surface-soft);
   flex-shrink: 0;
+}
+
+.batch-tree-arc.is-active > .batch-tree-arc-head .batch-tree-arc-count {
+  background-color: rgba(37, 99, 235, 0.12);
+  color: var(--color-primary);
 }
 
 .batch-tree-imgs {
   list-style: none;
   margin: 0;
-  padding: 2px 0 4px;
+  padding: 2px 0 6px;
   background-color: var(--color-surface-soft);
 }
 
 .batch-tree-img {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px 5px 28px;
+  gap: 8px;
+  padding: 6px 12px 6px 30px;
   font-size: 12.5px;
-  color: var(--color-text);
+  color: var(--color-text-1);
   cursor: pointer;
-  transition: background-color 0.12s;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
 }
 
 .batch-tree-img:hover {
-  background-color: var(--color-border-soft);
+  background-color: var(--color-border);
 }
 
 .batch-tree-img.is-active {
-  background-color: var(--color-primary, #3b82f6);
+  background-color: var(--color-primary);
   color: #fff;
-}
-
-.batch-tree-img.is-active:hover {
-  background-color: var(--color-primary, #3b82f6);
 }
 
 .batch-tree-img-index {
   width: 18px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--color-text-subtle);
+  color: var(--color-text-3);
   text-align: center;
   flex-shrink: 0;
   background-color: var(--color-surface);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   padding: 1px 0;
 }
 
 .batch-tree-img.is-active .batch-tree-img-index {
-  background-color: rgba(255, 255, 255, 0.25);
+  background-color: rgba(255, 255, 255, 0.22);
   color: #fff;
 }
 
@@ -3094,14 +3102,14 @@ const handleAction = (action: EditAction): void => {
 }
 
 .batch-tree-empty {
-  padding: 12px;
-  font-size: 12px;
-  color: var(--color-text-subtle);
+  padding: 14px 16px;
+  font-size: 12.5px;
+  color: var(--color-text-3);
   text-align: center;
 }
 
 .batch-tree-imgs .batch-tree-empty {
-  padding-left: 28px;
+  padding-left: 30px;
   text-align: left;
 }
 
