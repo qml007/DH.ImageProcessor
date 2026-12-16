@@ -218,12 +218,20 @@ export interface ComposePageNumberPayload {
   /** 相对图像宽高的比例（0~1），对应文本包围盒中心 */
   anchorX: number
   anchorY: number
+  /** 可见文字右边缘到图像右边界的像素距离，与 bottomMarginPx 同时提供时优先 */
+  rightMarginPx?: number
+  /** 可见文字下边缘到图像下边界的像素距离 */
+  bottomMarginPx?: number
+  /** 仅度量位置，不生成合成图像 */
+  measureOnly?: boolean
 }
 
 export interface ComposePageNumberResult {
   ok: boolean
   /** 合成后的 PNG data URL（尺寸不变） */
   dataUrl?: string
+  rightMarginPx?: number
+  bottomMarginPx?: number
   message?: string
 }
 

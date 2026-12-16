@@ -19,11 +19,21 @@ export interface ComposePageNumberPayload {
   /** 定位点：相对图像宽高的比例（0~1），对应文本包围盒中心 */
   anchorX: number
   anchorY: number
+  /** 批量页码使用的右侧像素边距，与 bottomMarginPx 同时提供时优先于定位点 */
+  rightMarginPx?: number
+  /** 批量页码使用的下侧像素边距 */
+  bottomMarginPx?: number
+  /** 仅度量文字右/下边缘距离，不生成合成图像 */
+  measureOnly?: boolean
 }
 
 export interface ComposePageNumberResult {
   ok: boolean
   dataUrl?: string
+  /** 可见文字右边缘到图像右边界的像素距离 */
+  rightMarginPx?: number
+  /** 可见文字下边缘到图像下边界的像素距离 */
+  bottomMarginPx?: number
   message?: string
 }
 
@@ -135,7 +145,23 @@ export const composePageNumber = async (
 
     const anchorX = Number(payload.anchorX)
     const anchorY = Number(payload.anchorY)
-    if (
+    const useMarginPosition =
+      payload.rightMarginPx !== undefined || payload.bottomMarginPx !== undefined
+    const rightMargin = Number(payload.rightMarginPx)
+    const bottomMargin = Number(payload.bottomMarginPx)
+
+    if (useMarginPosition) {
+      if (
+        payload.rightMarginPx === undefined ||
+        payload.bottomMarginPx === undefined ||
+        !Number.isFinite(rightMargin) ||
+        !Number.isFinite(bottomMargin) ||
+        rightMargin < 0 ||
+        bottomMargin < 0
+      ) {
+        return { ok: false, message: '页码边距无效，请重新选择位置' }
+      }
+    } else if (
       !Number.isFinite(anchorX) ||
       !Number.isFinite(anchorY) ||
       anchorX < 0 ||
@@ -190,9 +216,21 @@ export const composePageNumber = async (
     const boxWidth = vertical ? inkHeight : inkWidth
     const boxHeight = vertical ? inkWidth : inkHeight
 
-    // 定位点对应包围盒中心，边界处向内收，避免页码被裁切
-    const centerX = Math.min(Math.max(anchorX * width, boxWidth / 2), width - boxWidth / 2)
-    const centerY = Math.min(Math.max(anchorY * height, boxHeight / 2), height - boxHeight / 2)
+    // 单页按定位点放置；批量页按当前页文字的右侧、下侧像素边距对齐
+    const requestedCenterX = useMarginPosition
+      ? width - rightMargin - boxWidth / 2
+      : anchorX * width
+    const requestedCenterY = useMarginPosition
+      ? height - bottomMargin - boxHeight / 2
+      : anchorY * height
+
+    // 边界处向内收，避免页码被裁切
+    const centerX = Math.min(Math.max(requestedCenterX, boxWidth / 2), width - boxWidth / 2)
+    const centerY = Math.min(Math.max(requestedCenterY, boxHeight / 2), height - boxHeight / 2)
+    const rightMarginPx = width - (centerX + boxWidth / 2)
+    const bottomMarginPx = height - (centerY + boxHeight / 2)
+
+    if (payload.measureOnly) return { ok: true, rightMarginPx, bottomMarginPx }
 
     // 墨迹中心相对文字起点的偏移（像素，y 轴向上为正）
     const inkCenterX = ink ? ((ink.minX + ink.maxX) / 2) * scale : advanceWidth / 2
@@ -223,7 +261,12 @@ export const composePageNumber = async (
       .png()
       .toBuffer()
 
-    return { ok: true, dataUrl: `data:image/png;base64,${output.toString('base64')}` }
+    return {
+      ok: true,
+      dataUrl: `data:image/png;base64,${output.toString('base64')}`,
+      rightMarginPx,
+      bottomMarginPx
+    }
   } catch (error) {
     console.error('Failed to compose page number:', error)
     return { ok: false, message: '插入页码失败' }

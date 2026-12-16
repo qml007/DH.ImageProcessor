@@ -239,6 +239,22 @@ const lineDrawing = ref(false)
 const linePoints = ref<{ x1: number; y1: number; x2: number; y2: number } | null>(null)
 let lineOrigin: { x: number; y: number } | null = null
 
+// ---------- 当前档案图像多选 ----------
+const initialImageId = route.params.id ? String(route.params.id) : ''
+const selectedImageIds = ref<string[]>(initialImageId ? [initialImageId] : [])
+const selectionAnchorId = ref<string | null>(initialImageId || null)
+
+/** 始终按档案列表顺序返回选中图像，并排除其他档案的残留选择 */
+const selectedImages = computed(() => {
+  const arcId = image.value?.arcId
+  if (!arcId) return []
+  const selected = new Set(selectedImageIds.value)
+  return imageStore.imagesOf(arcId).filter((item) => selected.has(item.id))
+})
+
+const hasMultiImageSelection = computed(() => selectedImages.value.length > 1)
+const isTreeImageSelected = (id: string): boolean => selectedImageIds.value.includes(id)
+
 // ---------- 插入页码 ----------
 interface PageNumberSettings {
   text: string
@@ -249,6 +265,8 @@ interface PageNumberSettings {
   color: string
   direction: 'horizontal' | 'vertical'
 }
+
+type PageNumberRange = 'current' | 'selected' | 'to-last'
 
 const PAGE_NUMBER_MIN_SIZE = 6
 const PAGE_NUMBER_MAX_SIZE = 400
@@ -261,6 +279,7 @@ const pageNumberMode = ref(false)
 const pageNumberMoving = ref(false)
 const pageNumberAnchor = ref<{ x: number; y: number } | null>(null)
 const pageNumberCardOpen = ref(false)
+const pageNumberRange = ref<PageNumberRange>('current')
 const pageNumberSettings = reactive<PageNumberSettings>({
   text: '',
   family: '',
@@ -405,12 +424,18 @@ const openPageNumber = (): void => {
   pageNumberMode.value = true
   pageNumberAnchor.value = { ...PAGE_NUMBER_DEFAULT_ANCHOR }
   pageNumberCardOpen.value = true
+  pageNumberRange.value = hasMultiImageSelection.value ? 'selected' : 'current'
 
   // 默认页码为当前图像在档案中的位置（从 1 开始），每次打开都更新
   pageNumberSettings.text = String(Math.max(1, currentIndex.value + 1))
 
   void loadSystemFonts()
 }
+
+watch(hasMultiImageSelection, (multiple) => {
+  if (multiple && pageNumberRange.value === 'to-last') pageNumberRange.value = 'selected'
+  if (!multiple && pageNumberRange.value === 'selected') pageNumberRange.value = 'current'
+})
 
 const toggleFontList = (): void => {
   fontListOpen.value = !fontListOpen.value
@@ -479,32 +504,123 @@ const applyPageNumber = async (): Promise<void> => {
     return
   }
 
-  processing.value = true
-  try {
-    const result = await window.api.composePageNumber({
-      dataUrl: target.dataUrl,
-      text,
-      family: pageNumberSettings.family,
-      bold: pageNumberSettings.bold,
-      italic: pageNumberSettings.italic,
-      sizePx,
-      color: pageNumberSettings.color,
-      direction: pageNumberSettings.direction,
-      anchorX: anchor.x,
-      anchorY: anchor.y
-    })
+  const range = pageNumberRange.value
+  const archiveImages = imageStore.imagesOf(target.arcId)
+  let targets: EditableImage[]
 
-    if (!result.ok || !result.dataUrl) {
-      flashNotice(result.message || '插入页码失败，请稍后重试')
+  if (range === 'selected') {
+    if (!hasMultiImageSelection.value) {
+      flashNotice('请先在左侧列表中多选图像')
       return
     }
+    targets = [...selectedImages.value]
+  } else if (range === 'to-last') {
+    if (hasMultiImageSelection.value) {
+      flashNotice('存在多选时不能使用“当前页至末页”，请选择“选中页”')
+      return
+    }
+    const currentArchiveIndex = archiveImages.findIndex((item) => item.id === target.id)
+    if (currentArchiveIndex < 0) return
+    targets = archiveImages.slice(currentArchiveIndex)
+  } else {
+    targets = [target]
+  }
 
-    const done = await persistState(target, result.dataUrl, target.rotation, '插入页码')
+  const sequential = range !== 'current'
+  const startPageNumber = sequential ? Number(text) : 0
+  if (
+    sequential &&
+    (!/^\d+$/.test(text) ||
+      !Number.isSafeInteger(startPageNumber) ||
+      !Number.isSafeInteger(startPageNumber + targets.length - 1))
+  ) {
+    flashNotice('批量插入时，页码内容请输入有效的非负整数')
+    return
+  }
+
+  const settings = {
+    family: pageNumberSettings.family,
+    bold: pageNumberSettings.bold,
+    italic: pageNumberSettings.italic,
+    sizePx,
+    color: pageNumberSettings.color,
+    direction: pageNumberSettings.direction
+  }
+
+  let completed = 0
+  const failures: string[] = []
+
+  processing.value = true
+  try {
+    // 批量模式先度量当前页的可见文字右/下边缘距离，其他页面沿用相同像素边距
+    let margins: { rightMarginPx: number; bottomMarginPx: number } | null = null
+    if (sequential) {
+      const measured = await window.api.composePageNumber({
+        dataUrl: target.dataUrl,
+        text,
+        ...settings,
+        anchorX: anchor.x,
+        anchorY: anchor.y,
+        measureOnly: true
+      })
+
+      if (
+        !measured.ok ||
+        measured.rightMarginPx === undefined ||
+        measured.bottomMarginPx === undefined
+      ) {
+        flashNotice(measured.message || '读取当前页页码位置失败')
+        return
+      }
+
+      margins = {
+        rightMarginPx: measured.rightMarginPx,
+        bottomMarginPx: measured.bottomMarginPx
+      }
+    }
+
+    for (let index = 0; index < targets.length; index += 1) {
+      const item = targets[index]
+      await imageStore.ensureImageData(item.id)
+      const latest = imageStore.find(item.id) ?? item
+
+      if (!latest.dataUrl) {
+        failures.push(`${latest.name}：无法读取图像`)
+        continue
+      }
+
+      const result = await window.api.composePageNumber({
+        dataUrl: latest.dataUrl,
+        text: sequential ? String(startPageNumber + index) : text,
+        ...settings,
+        anchorX: anchor.x,
+        anchorY: anchor.y,
+        ...(margins ?? {})
+      })
+
+      if (!result.ok || !result.dataUrl) {
+        failures.push(`${latest.name}：${result.message || '插入失败'}`)
+        continue
+      }
+
+      const done = await persistState(latest, result.dataUrl, latest.rotation, '插入页码')
+      if (done) completed += 1
+      else failures.push(`${latest.name}：写入临时文件夹失败`)
+    }
+
     cancelPageNumber()
-    flashNotice(done ? '已插入页码，结果已保存到临时文件夹' : '写入临时文件夹失败，页码未生效')
+    if (failures.length) {
+      flashNotice(`已保存 ${completed} 张，${failures.length} 张失败。${failures[0]}`)
+    } else {
+      flashNotice(
+        completed === 1
+          ? '已插入页码，结果已保存到临时文件夹'
+          : `已为 ${completed} 张图像插入页码，结果已保存到临时文件夹`
+      )
+    }
   } catch (error) {
     console.error(error)
-    flashNotice('插入页码失败，请稍后重试')
+    flashNotice(completed ? `已保存 ${completed} 张，其余图像插入失败` : '插入页码失败，请稍后重试')
   } finally {
     processing.value = false
   }
@@ -1594,15 +1710,11 @@ const goArchiveByOffset = async (offset: 1 | -1): Promise<void> => {
       return
     }
 
-    // 向下切换时跳过空档案，继续寻找后面的有图档案
-    if (offset < 0) {
-      flashNotice(`上一份档案「${targetArchive.name}」中暂无图片`)
-      return
-    }
-    targetIdx += 1
+    // 沿切换方向跳过空档案，继续寻找有图档案
+    targetIdx += offset
   }
 
-  flashNotice('后面没有包含图片的档案了')
+  flashNotice(offset < 0 ? '前面的档案内均无图像' : '后面的档案内均无图像')
 }
 
 const goPrevArchive = (): void => {
@@ -1666,14 +1778,54 @@ const toggleArchiveExpand = (arcId: string): void => {
   }
 }
 
-/** 点击树中的图像项：若跨档案则先切档案再路由，否则直接路由 */
-const handleTreeImageClick = async (target: EditableImage): Promise<void> => {
+/** 点击树中的图像项：普通点击切换图像，Ctrl/Shift 仅在当前档案内多选 */
+const handleTreeImageClick = (target: EditableImage, event: MouseEvent): void => {
+  const multiSelect = event.ctrlKey || event.metaKey
+  const rangeSelect = event.shiftKey
+
+  if ((multiSelect || rangeSelect) && target.arcId !== image.value?.arcId) {
+    flashNotice('不能跨档案多选图像')
+    return
+  }
+
+  if (rangeSelect) {
+    const archiveImages = imageStore.imagesOf(target.arcId)
+    const anchorId = selectionAnchorId.value || image.value?.id || target.id
+    const anchorIndex = archiveImages.findIndex((item) => item.id === anchorId)
+    const targetIndex = archiveImages.findIndex((item) => item.id === target.id)
+    const start = anchorIndex >= 0 ? Math.min(anchorIndex, targetIndex) : targetIndex
+    const end = anchorIndex >= 0 ? Math.max(anchorIndex, targetIndex) : targetIndex
+    selectedImageIds.value = archiveImages.slice(start, end + 1).map((item) => item.id)
+    return
+  }
+
+  if (multiSelect) {
+    selectedImageIds.value = isTreeImageSelected(target.id)
+      ? selectedImageIds.value.filter((id) => id !== target.id)
+      : [...selectedImageIds.value, target.id]
+    selectionAnchorId.value = target.id
+    return
+  }
+
+  selectedImageIds.value = [target.id]
+  selectionAnchorId.value = target.id
+
   if (target.arcId !== imageStore.activeArchiveId) {
     imageStore.selectArchive(target.arcId)
     expandedArchives.value.add(target.arcId)
   }
   openImage(target)
 }
+
+/** 路由切换图像时重置多选，避免跨档案或跨页面残留 */
+watch(
+  () => String(route.params.id),
+  (id, previousId) => {
+    if (!id || id === previousId) return
+    selectedImageIds.value = [id]
+    selectionAnchorId.value = id
+  }
+)
 
 /** 当前档案切换时，自动展开该档案 */
 watch(
@@ -2339,8 +2491,12 @@ const handleAction = (action: EditAction): void => {
                     v-for="(img, idx) in imageStore.imagesOf(arc.id)"
                     :key="img.id"
                     class="batch-tree-img"
-                    :class="{ 'is-active': image?.id === img.id }"
-                    @click="handleTreeImageClick(img)"
+                    :class="{
+                      'is-active': image?.id === img.id,
+                      'is-selected': isTreeImageSelected(img.id)
+                    }"
+                    :title="`${img.name}\nCtrl+点击多选，Shift+点击连续选择`"
+                    @click="handleTreeImageClick(img, $event)"
                   >
                     <span class="batch-tree-img-index">{{ idx + 1 }}</span>
                     <span class="batch-tree-img-name" :title="img.name">{{ img.name }}</span>
@@ -2484,6 +2640,42 @@ const handleAction = (action: EditAction): void => {
               </div>
 
               <p class="page-number-tip">在图片上点击或拖拽可调整页码位置</p>
+
+              <div class="page-number-field">
+                <span>范围</span>
+                <div class="page-number-range">
+                  <label class="page-number-range-option">
+                    <input v-model="pageNumberRange" type="radio" value="current" />
+                    <span>当前页</span>
+                  </label>
+                  <label
+                    class="page-number-range-option"
+                    :class="{ 'is-disabled': !hasMultiImageSelection }"
+                    :title="hasMultiImageSelection ? `已选 ${selectedImages.length} 张` : '请先在左侧列表中多选图像'"
+                  >
+                    <input
+                      v-model="pageNumberRange"
+                      type="radio"
+                      value="selected"
+                      :disabled="!hasMultiImageSelection"
+                    />
+                    <span>选中页{{ hasMultiImageSelection ? `（${selectedImages.length}）` : '' }}</span>
+                  </label>
+                  <label
+                    class="page-number-range-option"
+                    :class="{ 'is-disabled': hasMultiImageSelection }"
+                    :title="hasMultiImageSelection ? '存在多选时不可用，请使用“选中页”或“当前页”' : '从当前页到本档案最后一页'"
+                  >
+                    <input
+                      v-model="pageNumberRange"
+                      type="radio"
+                      value="to-last"
+                      :disabled="hasMultiImageSelection"
+                    />
+                    <span>当前页至末页</span>
+                  </label>
+                </div>
+              </div>
 
               <label class="page-number-field">
                 <span>页码内容</span>
@@ -3072,6 +3264,11 @@ const handleAction = (action: EditAction): void => {
   background-color: var(--color-border);
 }
 
+.batch-tree-img.is-selected:not(.is-active) {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
 .batch-tree-img.is-active {
   background-color: var(--color-primary);
   color: #fff;
@@ -3493,6 +3690,45 @@ const handleAction = (action: EditAction): void => {
 .page-number-field > span {
   color: var(--color-text-2);
   font-size: 11px;
+}
+
+.page-number-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.page-number-range-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  color: var(--color-text-1);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.page-number-range-option:has(input:checked) {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.page-number-range-option input {
+  accent-color: var(--color-primary);
+}
+
+.page-number-range-option.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.page-number-range-option.is-disabled input {
+  cursor: not-allowed;
 }
 
 .font-select {
