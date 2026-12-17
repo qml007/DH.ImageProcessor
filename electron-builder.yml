@@ -30,6 +30,7 @@ extraResources:
     to: fonts
 win:
   executableName: DHImageProcessor
+  icon: build/logo.ico
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
