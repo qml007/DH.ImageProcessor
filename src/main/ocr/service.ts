@@ -22,29 +22,30 @@ const pending = new Map<
 // OCR 串行执行，避免多张图同时推理抢占 CPU
 let queue: Promise<unknown> = Promise.resolve()
 
-const modelRoot = (): string => {
+const MODEL_FILES = {
+  detection: 'ch_PP-OCRv4_det_infer.onnx',
+  recognition: 'ch_PP-OCRv4_rec_infer.onnx',
+  dictionary: 'ppocr_keys_v1.txt'
+} as const
+
+const resolveModelPaths = (): OcrModelPaths => {
   const candidates = [
     join(process.resourcesPath, 'ocr'),
     join(process.cwd(), 'node_modules', '@gutenye', 'ocr-models', 'assets'),
     join(app.getAppPath(), 'node_modules', '@gutenye', 'ocr-models', 'assets')
   ]
 
-  return candidates.find((item) => existsSync(item)) ?? candidates[0]
-}
+  for (const root of candidates) {
+    const models: OcrModelPaths = {
+      detectionPath: join(root, MODEL_FILES.detection),
+      recognitionPath: join(root, MODEL_FILES.recognition),
+      dictionaryPath: join(root, MODEL_FILES.dictionary)
+    }
 
-const resolveModelPaths = (): OcrModelPaths => {
-  const root = modelRoot()
-  const models: OcrModelPaths = {
-    detectionPath: join(root, 'ch_PP-OCRv4_det_infer.onnx'),
-    recognitionPath: join(root, 'ch_PP-OCRv4_rec_infer.onnx'),
-    dictionaryPath: join(root, 'ppocr_keys_v1.txt')
+    if (Object.values(models).every((path) => existsSync(path))) return models
   }
 
-  if (!existsSync(models.detectionPath) || !existsSync(models.recognitionPath)) {
-    throw new Error('未找到 OCR 模型文件，请检查安装包是否完整')
-  }
-
-  return models
+  throw new Error('未找到 OCR 模型文件，请检查安装包是否完整')
 }
 
 const failAll = (error: Error): void => {
